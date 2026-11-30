@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.vtubercamera_kmp_ver.camera.settings.MediaPickResult
 import com.example.vtubercamera_kmp_ver.camera.settings.PickedMediaKind
 import com.example.vtubercamera_kmp_ver.camera.settings.StoredMedia
+import com.example.vtubercamera_kmp_ver.camera.settings.safeMediaExtension
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -219,10 +220,8 @@ private fun File.isPlayableAudio(): Boolean {
     }
 }
 
-// 拡張子をファイル名に使える英数字だけに絞る。無い、または不正なときは汎用の値にする。
-private fun String.safeExtension(): String =
-    substringAfterLast('.', "").lowercase().filter { it.isLetterOrDigit() }.take(MAX_EXTENSION_LENGTH)
-        .ifEmpty { "audio" }
+// 拡張子を ASCII の英数字だけに絞る。無い、または日本語などで使える文字が残らないときは汎用の値にする。
+private fun String.safeExtension(): String = safeMediaExtension(this, fallback = "audio")
 
 // 長辺が上限に収まる最小の 2 の冪の縮小率。
 private fun sampleSizeFor(longSide: Int): Int {
@@ -235,4 +234,3 @@ private fun sampleSizeFor(longSide: Int): Int {
 
 private const val MAX_BACKGROUND_IMAGE_LONG_SIDE = 2_560
 private const val BACKGROUND_IMAGE_JPEG_QUALITY = 90
-private const val MAX_EXTENSION_LENGTH = 5

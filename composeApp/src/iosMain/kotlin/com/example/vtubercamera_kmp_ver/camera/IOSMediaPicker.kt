@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import com.example.vtubercamera_kmp_ver.camera.settings.MediaPickResult
 import com.example.vtubercamera_kmp_ver.camera.settings.PickedMediaKind
 import com.example.vtubercamera_kmp_ver.camera.settings.StoredMedia
+import com.example.vtubercamera_kmp_ver.camera.settings.safeMediaExtension
 import kotlin.math.max
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
@@ -140,9 +141,10 @@ private fun NSURL.importAs(kind: PickedMediaKind): MediaPickResult {
 
 // 音声ファイルをそのままコピーし、再生できる音声かどうかを確かめる。
 private fun importBgm(sourcePath: String, displayName: String): MediaPickResult {
-    val extension = NSURL.fileURLWithPath(sourcePath).pathExtension
-        ?.lowercase()?.filter { it.isLetterOrDigit() }?.take(MAX_EXTENSION_LENGTH)
-        ?.ifEmpty { null } ?: "audio"
+    val extension = safeMediaExtension(
+        originalName = NSURL.fileURLWithPath(sourcePath).pathExtension.orEmpty().let { ".$it" },
+        fallback = "audio",
+    )
     val fileName = "bgm-${timestampMillis()}.$extension"
     val destinationPath = "${mediaDirectoryPath()}/$fileName"
     copyFile(sourcePath, destinationPath)
@@ -219,4 +221,3 @@ private fun timestampMillis(): Long = (NSDate().timeIntervalSince1970 * MILLIS_P
 private const val MILLIS_PER_SECOND = 1_000.0
 private const val MAX_BACKGROUND_IMAGE_LONG_SIDE = 2_560.0
 private const val BACKGROUND_IMAGE_JPEG_QUALITY = 0.9
-private const val MAX_EXTENSION_LENGTH = 5
