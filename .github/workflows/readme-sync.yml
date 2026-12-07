@@ -40,8 +40,8 @@ jobs:
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: docs: sync auto-generated README status
-          title: docs: sync auto-generated README status
+          commit-message: 'docs: sync auto-generated README status'
+          title: 'docs: sync auto-generated README status'
           body: |
             This PR updates the auto-generated README status block based on the current repository state.
           branch: chore/readme-sync
