@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.RectF
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -276,7 +278,7 @@ private class GalleryVideoOutput private constructor(
 private class ScreenRecordingSession(
     private val window: Window,
     private val recorder: MediaRecorder,
-    size: RecordingSize,
+    private val size: RecordingSize,
     private val galleryOutput: GalleryVideoOutput,
     private val mixedAudio: MixedAudioParts?,
     private val onFinalized: (uri: String?, error: Throwable?) -> Unit,
@@ -286,6 +288,15 @@ private class ScreenRecordingSession(
     private val workerThread = HandlerThread("screen-video-recorder").apply { start() }
     private val workerHandler = Handler(workerThread.looper)
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var sourceSize = RecordingSize(window.decorView.width, window.decorView.height)
+    private val windowLayoutListener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+        val width = right - left
+        val height = bottom - top
+        if (width > 0 && height > 0) {
+            sourceSize = RecordingSize(width, height)
+        }
+    }
 
     // 以降はすべて workerHandler のスレッドからだけ触る。
     private var isFinished = false
@@ -313,6 +324,13 @@ private class ScreenRecordingSession(
             mixedAudio?.discard()
             throw error
         }
+        mainHandler.post {
+            val decorView = window.decorView
+            if (decorView.width > 0 && decorView.height > 0) {
+                sourceSize = RecordingSize(decorView.width, decorView.height)
+            }
+            decorView.addOnLayoutChangeListener(windowLayoutListener)
+        }
         workerHandler.post(::copyFrame)
     }
 
@@ -320,14 +338,16 @@ private class ScreenRecordingSession(
         workerHandler.post { finish(failure = null) }
     }
 
-    // ウィンドウを 1 フレーム分複製する。複製できないウィンドウ（破棄済みなど）は録画の失敗として終える。
+    // ウィンドウを 1 フレーム分複製する。
     private fun copyFrame() {
         if (isFinished) return
         val startedAtMillis = SystemClock.uptimeMillis()
         try {
             PixelCopy.request(window, frame, { result -> onFrameCopied(result, startedAtMillis) }, workerHandler)
         } catch (error: IllegalArgumentException) {
-            finish(failure = error)
+            // 折りたたんだ直後（外側の画面に「上にスワイプして続行」が出ている間）などは、ウィンドウの描画面が
+            // 一時的に無くなる。複製の失敗として数え、描画面が戻るのを待って録画を続ける。
+            onFrameCopied(PixelCopy.ERROR_SOURCE_NO_DATA, startedAtMillis)
         }
     }
 
@@ -368,7 +388,25 @@ private class ScreenRecordingSession(
     private fun drawFrameToRecorder() {
         val canvas = surface.lockHardwareCanvas()
         try {
-            canvas.drawBitmap(frame, 0f, 0f, null)
+            // PixelCopy は固定サイズの frame にウィンドウを拡大縮小する。録画開始後に画面比率が変わっても、
+            // 元のウィンドウ比率の領域へ描けば被写体の縦横比を維持できる。
+            val currentSourceSize = sourceSize
+            val sourceAspectRatio = currentSourceSize.width.toFloat() / currentSourceSize.height
+            val outputAspectRatio = size.width.toFloat() / size.height
+            val targetWidth = if (sourceAspectRatio > outputAspectRatio) {
+                size.width.toFloat()
+            } else {
+                size.height * sourceAspectRatio
+            }
+            val targetHeight = if (sourceAspectRatio > outputAspectRatio) {
+                size.width / sourceAspectRatio
+            } else {
+                size.height.toFloat()
+            }
+            val left = (size.width - targetWidth) / 2f
+            val top = (size.height - targetHeight) / 2f
+            canvas.drawColor(Color.BLACK)
+            canvas.drawBitmap(frame, null, RectF(left, top, left + targetWidth, top + targetHeight), null)
         } finally {
             surface.unlockCanvasAndPost(canvas)
         }
@@ -402,7 +440,10 @@ private class ScreenRecordingSession(
             Log.w(TAG, "Screen recording failed", finalError)
         }
         workerThread.quitSafely()
-        mainHandler.post { onFinalized(savedUri.getOrNull(), finalError) }
+        mainHandler.post {
+            window.decorView.removeOnLayoutChangeListener(windowLayoutListener)
+            onFinalized(savedUri.getOrNull(), finalError)
+        }
     }
 
     // 別録りの音声を止めて映像と結合し、ギャラリーの出力へ書く。失敗したときはその原因を返す。

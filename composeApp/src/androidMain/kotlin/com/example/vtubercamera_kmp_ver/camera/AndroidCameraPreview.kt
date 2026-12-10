@@ -6,8 +6,11 @@ import android.app.Activity
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.hardware.display.DisplayManager
 import android.hardware.camera2.CaptureRequest
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Range
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,6 +62,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.vtubercamera_kmp_ver.avatar.render.AndroidFilamentAvatarHost
 import com.example.vtubercamera_kmp_ver.avatar.render.AvatarAssetLoadException
 import com.example.vtubercamera_kmp_ver.avatar.render.AvatarAssetLoadFailureKind
@@ -217,6 +221,21 @@ actual fun CameraPreviewHost(
 
     DisposableEffect(lifecycleOwner, previewView, cameraProviderFuture, lensFacing) {
         val executor = ContextCompat.getMainExecutor(context)
+        // Activity を再生成しない構成変更（回転・折りたたみ/展開・リサイズ）では use case が作り直されないため、
+        // 表示の向きが変わったら撮影・解析の targetRotation を追従させる。
+        var boundImageCapture: ImageCapture? = null
+        var boundAnalysis: ImageAnalysis? = null
+        val displayManager = context.getSystemService(DisplayManager::class.java)
+        val displayListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                val rotation = previewView.display?.rotation ?: return
+                boundImageCapture?.targetRotation = rotation
+                boundAnalysis?.targetRotation = rotation
+            }
+        }
+        displayManager?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
         val listener = Runnable {
             var attemptedLensFacing = lensFacing
             runCatching {
@@ -273,6 +292,12 @@ actual fun CameraPreviewHost(
                     analysis,
                     imageCapture,
                 )
+                boundImageCapture = imageCapture
+                boundAnalysis = analysis
+                previewView.display?.rotation?.let { rotation ->
+                    imageCapture.targetRotation = rotation
+                    analysis.targetRotation = rotation
+                }
                 // AndroidCameraRepositoryをこの時だけキャストする。nullなら実行しない
                 (cameraRepository as? AndroidCameraRepository)?.onPlatformCameraControlReady(camera.cameraControl)
                 (cameraRepository as? AndroidCameraRepository)?.onPlatformImageCaptureReady(imageCapture)
@@ -307,6 +332,9 @@ actual fun CameraPreviewHost(
         cameraProviderFuture.addListener(listener, executor)
 
         onDispose {
+            displayManager?.unregisterDisplayListener(displayListener)
+            boundImageCapture = null
+            boundAnalysis = null
             (previewView.tag as? AndroidFaceTrackingAnalyzer)?.close()
             previewView.tag = null
             onFaceTrackingFrameChangedState.value(null)
@@ -540,17 +568,15 @@ actual fun rememberCameraRepositories(
     permissionController: CameraPermissionController,
 ): CameraRepositories {
     val context = LocalContext.current
-    val isInspectionMode = LocalInspectionMode.current
-    return remember(permissionController, context, isInspectionMode) {
-        if (isInspectionMode) {
-            createMockCameraRepositories()
-        } else {
-            createCameraRepositories(
-                context = context,
-                permissionController = permissionController,
-            )
-        }
+    if (LocalInspectionMode.current) {
+        return remember { createMockCameraRepositories() }
     }
+    // Activity が再生成されても ViewModel と同じ寿命で repository を保持し、撮影先が古い instance に残るのを防ぐ。
+    val holder: AndroidCameraRepositoriesHolder = viewModel {
+        AndroidCameraRepositoriesHolder(context.applicationContext, permissionController)
+    }
+    SideEffect { holder.updatePermissionController(permissionController) }
+    return holder.repositories
 }
 
 private fun createMockCameraRepositories(): CameraRepositories {
@@ -617,9 +643,9 @@ private fun createCameraPermissionController(): CameraPermissionController {
     )
 }
 
-private fun createCameraRepositories(
+internal fun createCameraRepositories(
     context: Context,
-    permissionController: CameraPermissionController,
+    permissionController: () -> CameraPermissionController,
 ): CameraRepositories {
     val previewState = MutableStateFlow<PreviewState>(PreviewState.Preparing)
     val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
@@ -640,15 +666,16 @@ private fun createCameraRepositories(
         ),
         permissionRepository = object : PermissionRepository {
             override suspend fun checkCameraPermission(): PermissionState {
+                val currentController = permissionController()
                 return when {
-                    permissionController.isChecking -> PermissionState.Unknown
-                    permissionController.isGranted -> PermissionState.Granted
+                    currentController.isChecking -> PermissionState.Unknown
+                    currentController.isGranted -> PermissionState.Granted
                     else -> PermissionState.Denied
                 }
             }
 
             override suspend fun requestCameraPermission(): PermissionState {
-                permissionController.requestPermission()
+                permissionController().requestPermission()
                 return checkCameraPermission()
             }
         },

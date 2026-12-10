@@ -17,7 +17,13 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!--
+            回転・折りたたみ/展開・リサイズ・マルチウィンドウでは Activity を再生成しない。
+            再生成するとカメラのバインドと画面録画が切れ、ViewModel が古い CameraRepository を
+            持ち続けるため撮影・録画が動かなくなる。サイズ変化は Compose 側で追従する。
+        -->
         <activity
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:name=".MainActivity">
             <intent-filter>

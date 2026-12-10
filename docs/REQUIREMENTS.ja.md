@@ -41,7 +41,7 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 
 | プラットフォーム | 条件 |
 | --- | --- |
-| Android | minSdk 29 (Android 10) 以上、targetSdk / compileSdk 36 |
+| Android | minSdk 29 (Android 10) 以上、targetSdk / compileSdk 37 |
 | iOS | iosArm64 / iosSimulatorArm64。face tracking は TrueDepth 対応デバイスの前面カメラが必要 |
 
 ## 3. システム構成
@@ -307,7 +307,7 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 
 ### 6.1 互換性
 
-- Android: minSdk 29、targetSdk / compileSdk 36、AGP 8.11.x、Kotlin 2.3.x。
+- Android: minSdk 29、targetSdk / compileSdk 37、AGP 8.13.x、Kotlin 2.3.x。
 - iOS: Xcode 26 系ツールチェーンでビルド可能であること。face tracking は TrueDepth 対応デバイスに限定される。
 - カメラ非搭載デバイスでもインストール可能とする（`uses-feature android.hardware.camera required=false`）。その場合は `CameraUnavailable` エラーを表示する。
 

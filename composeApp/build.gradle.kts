@@ -102,7 +102,12 @@ kotlin {
 
 android {
     namespace = "io.github.jtakumi.vtubercamera"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    // API 37 の SDK Platform は "android-37.0" としてインストールされるため、マイナー API レベル付きで指定する。
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = 0
+        }
+    }
 
     defaultConfig {
         applicationId = "jtakumi.vtubercamera"
