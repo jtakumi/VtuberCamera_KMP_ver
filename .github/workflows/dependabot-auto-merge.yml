@@ -1,7 +1,7 @@
 name: Dependabot Auto Merge
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - synchronize
@@ -24,7 +24,7 @@ env:
 
 jobs:
   assess:
-    if: github.actor == 'dependabot[bot]'
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     outputs:
       eligible: ${{ steps.policy.outputs.eligible }}
@@ -103,9 +103,11 @@ jobs:
             core.notice(summary);
 
   build:
-    if: github.actor == 'dependabot[bot]'
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     needs: assess
     runs-on: macos-15
+    permissions:
+      contents: read
     steps:
       - name: Check out pull request head
         uses: actions/checkout@v4
@@ -135,11 +137,14 @@ jobs:
             build
 
   enable-automerge:
-    if: github.actor == 'dependabot[bot]' && needs.assess.outputs.eligible == 'true'
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && needs.assess.outputs.eligible == 'true'
     needs:
       - assess
       - build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Enable pull request auto-merge
         uses: peter-evans/enable-pull-request-automerge@v3
