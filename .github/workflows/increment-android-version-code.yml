@@ -1,9 +1,11 @@
 name: Increment App Build Numbers
 
 on:
-  # The workflow writes a branch in the base repository. It only checks out
-  # main below, so pull_request_target is safe for merged fork PRs.
-  pull_request_target:
+  # The workflow writes a branch in the base repository and only checks out
+  # main below. It uses pull_request (not pull_request_target) because GitHub
+  # blocks pull_request_target by default in public repositories since
+  # 2026-12-02. Merged fork PRs get a read-only token and will not bump.
+  pull_request:
     types:
       - closed
     branches:

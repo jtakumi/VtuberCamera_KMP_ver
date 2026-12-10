@@ -8,11 +8,14 @@ name: Test Code Auto Merge
 # must be configured as required status checks on the main branch so that
 # GitHub only squash-merges after CI passes.
 #
-# Security: pull_request_target is used to access secrets, but this workflow
-# never checks out or executes code from the PR head branch.
+# Security: this workflow never checks out or executes code from the PR head
+# branch. It uses pull_request (not pull_request_target) because GitHub blocks
+# pull_request_target by default in public repositories since 2026-12-02.
+# Same-repository PRs get a GITHUB_TOKEN with the permissions below; fork PRs
+# get a read-only token, so auto-merge only works for same-repository PRs.
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - synchronize
