@@ -15,6 +15,9 @@ struct iOSApp: App {
         IOSLiquidGlassBackdropHost.shared.registerViewProvider(
             viewProvider: GlassEffectBackdropViewProvider()
         )
+        IOSCameraRotationHost.shared.registerProvider(
+            provider: SystemCameraRotationProvider()
+        )
     }
 
     var body: some Scene {

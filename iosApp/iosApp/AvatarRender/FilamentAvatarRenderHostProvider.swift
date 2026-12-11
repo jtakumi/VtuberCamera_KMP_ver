@@ -89,7 +89,6 @@ final class FilamentAvatarHostView: UIView {
     }
 
     func notifyRendererOfCurrentLayout() {
-        let contentScale = window?.screen.scale ?? UIScreen.main.scale
-        onLayout?(bounds, contentScale)
+        onLayout?(bounds, traitCollection.displayScale)
     }
 }

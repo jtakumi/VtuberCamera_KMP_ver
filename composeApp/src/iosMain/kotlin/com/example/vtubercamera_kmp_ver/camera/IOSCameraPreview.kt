@@ -55,6 +55,9 @@ import platform.ARKit.ARTrackingState
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
 import platform.AVFoundation.AVAuthorizationStatusNotDetermined
 import platform.AVFoundation.AVCaptureDevice
+import platform.AVFoundation.AVCaptureDeviceDiscoverySession
+import platform.AVFoundation.AVCaptureDeviceTypeBuiltInUltraWideCamera
+import platform.AVFoundation.AVCaptureDeviceTypeBuiltInWideAngleCamera
 import platform.AVFoundation.AVCaptureDeviceInput
 import platform.AVFoundation.AVCaptureDevicePositionBack
 import platform.AVFoundation.AVCaptureDevicePositionFront
@@ -65,7 +68,6 @@ import platform.AVFoundation.AVCapturePhotoOutput
 import platform.AVFoundation.AVCapturePhotoSettings
 import platform.AVFoundation.AVCaptureVideoPreviewLayer
 import platform.AVFoundation.AVMediaTypeVideo
-import platform.AVFoundation.position
 import platform.AVFoundation.authorizationStatusForMediaType
 import platform.AVFoundation.fileDataRepresentation
 import platform.AVFoundation.maxAvailableVideoZoomFactor
@@ -613,6 +615,8 @@ private class IOSCameraSessionManager {
     private val sessionQueue = dispatch_queue_create("com.example.vtubercamera.camera.session", null)
     private var currentInput: AVCaptureDeviceInput? = null
     private var currentCameraControl: AVCaptureDeviceCameraControl? = null
+    // main thread からのみ読み書きする。回転の追従はカメラごとに作り直す。
+    private var rotationController: CameraRotationController? = null
 
     init {
         previewLayer.videoGravity = "AVLayerVideoGravityResizeAspectFill"
@@ -667,6 +671,8 @@ private class IOSCameraSessionManager {
             }
 
             dispatch_async(dispatch_get_main_queue()) {
+                rotationController?.invalidate()
+                rotationController = IOSCameraRotationHost.makeRotationController(device, previewLayer)
                 started.fold(
                     onSuccess = { onComplete(resolvedLens, null) },
                     onFailure = { onComplete(resolvedLens, it) },
@@ -694,6 +700,7 @@ private class IOSCameraSessionManager {
     fun photoCapturer(): IOSPhotoCapturer {
         return AVCapturePhotoOutputCapturer(
             photoOutput = photoOutput,
+            captureRotationAngle = { rotationController?.captureRotationAngle() },
             dispatchToSessionQueue = { capture ->
                 dispatch_async(sessionQueue) {
                     capture()
@@ -709,6 +716,7 @@ private class IOSCameraSessionManager {
 
 private class AVCapturePhotoOutputCapturer(
     private val photoOutput: AVCapturePhotoOutput,
+    private val captureRotationAngle: () -> Double?,
     private val dispatchToSessionQueue: ((() -> Unit) -> Unit),
     private val isVideoConnectionReady: () -> Boolean,
 ) : IOSPhotoCapturer {
@@ -718,6 +726,8 @@ private class AVCapturePhotoOutputCapturer(
             onComplete(uri, error)
         }
         retainedPhotoDelegates += delegate
+        // 撮影操作と同じ main thread で、シャッターを押した時点の向きを読む。
+        val rotationAngle = captureRotationAngle()
         dispatchToSessionQueue {
             // start/stop and lens changes share this queue, so a validated connection cannot be
             // invalidated between this check and capturePhotoWithSettings below.
@@ -728,6 +738,10 @@ private class AVCapturePhotoOutputCapturer(
                     IllegalStateException("Photo capture video connection is not ready"),
                 )
                 return@dispatchToSessionQueue
+            }
+            val connection = photoOutput.connectionWithMediaType(AVMediaTypeVideo)
+            if (rotationAngle != null && connection?.isVideoRotationAngleSupported(rotationAngle) == true) {
+                connection.videoRotationAngle = rotationAngle
             }
             photoOutput.capturePhotoWithSettings(
                 settings = AVCapturePhotoSettings.photoSettings(),
@@ -935,10 +949,19 @@ private fun CameraLensFacing.toDevicePosition() = when (this) {
 }
 
 // 指定位置に対応する iOS カメラデバイスを取得する。
+// iPhone Duo の front は、この条件で取得すると開閉に合わせて内側と外側を自動で切り替える仮想カメラになる。
 private fun cameraDevice(position: platform.AVFoundation.AVCaptureDevicePosition): AVCaptureDevice? {
-    return AVCaptureDevice.devicesWithMediaType(AVMediaTypeVideo)
+    return AVCaptureDeviceDiscoverySession.discoverySessionWithDeviceTypes(
+        deviceTypes = listOf(
+            AVCaptureDeviceTypeBuiltInWideAngleCamera,
+            AVCaptureDeviceTypeBuiltInUltraWideCamera,
+        ),
+        mediaType = AVMediaTypeVideo,
+        position = position,
+    )
+        .devices
         .filterIsInstance<AVCaptureDevice>()
-        .firstOrNull { it.position == position }
+        .firstOrNull()
 }
 
 // ARSCNView delegate から shared face-tracking frame へ変換して Compose 側へ流す。

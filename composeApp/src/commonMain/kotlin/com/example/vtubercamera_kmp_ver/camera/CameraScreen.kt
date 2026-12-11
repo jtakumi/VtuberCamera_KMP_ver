@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -327,7 +330,7 @@ fun CameraScreen(
                 glass = glass,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
+                    .bottomSafeAreaPadding()
                     // 操作バーの真上に出す。バーの高さが変わっても重ならないよう実寸から余白を決める。
                     .padding(
                         start = MaterialTheme.spacing.lg,
@@ -745,6 +748,19 @@ private fun DefaultAvatarRendererHost(
     )
 }
 
+// 画面上端の操作 UI が避ける領域。iPhone Duo の外側画面のようにステータスバーが片側へ寄る端末では
+// 左右の inset が非対称になるため、左右も OS が示す値をそれぞれ使う。
+@Composable
+private fun Modifier.topSafeAreaPadding(): Modifier = windowInsetsPadding(
+    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+)
+
+// 画面下端の操作 UI が避ける領域。左右の扱いは topSafeAreaPadding() と同じ。
+@Composable
+private fun Modifier.bottomSafeAreaPadding(): Modifier = windowInsetsPadding(
+    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+)
+
 /**
  * カメラ操作 UI を前景レイヤーとして重ねる。
  *
@@ -779,7 +795,7 @@ private fun BoxScope.CameraUiLayer(
             .align(Alignment.TopStart)
             .fillMaxWidth()
             .zIndex(CAMERA_CONTROLS_LAYER_Z_INDEX)
-            .statusBarsPadding()
+            .topSafeAreaPadding()
             // チップ 3 つを 1 行に収めるため、上部バーだけ画面端の余白を狭める。
             .padding(MaterialTheme.spacing.md),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sm),
@@ -813,8 +829,8 @@ private fun BoxScope.CameraUiLayer(
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .zIndex(CAMERA_CONTROLS_LAYER_Z_INDEX)
-            .navigationBarsPadding()
-            // navigationBarsPadding() で OS の操作領域を避けるため、ここでは下余白を加えない。
+            .bottomSafeAreaPadding()
+            // bottomSafeAreaPadding() で OS の操作領域を避けるため、ここでは下余白を加えない。
             .padding(
                 start = MaterialTheme.spacing.lg,
                 top = MaterialTheme.spacing.lg,
@@ -907,7 +923,8 @@ private fun CameraErrorState(
     onRetryPreview: () -> Unit,
     glass: LiquidGlassAppearance,
 ) {
-    StateGlassPanel(glass = glass) {
+    // カメラ映像のないエラー画面では Compose のガラスを使い、interop view の矩形背景を出さない。
+    StateGlassPanel(glass = glass, allowPlatformGlass = false) {
         Text(
             text = stringResource(error.toCameraMessage().messageRes),
             style = MaterialTheme.typography.headlineSmall,
@@ -917,6 +934,7 @@ private fun CameraErrorState(
         GlassActionButton(
             label = stringResource(Res.string.camera_retry_button),
             glass = glass,
+            allowPlatformGlass = false,
             onClick = onRetryPreview,
             modifier = Modifier.padding(top = MaterialTheme.spacing.lg),
         )
@@ -930,7 +948,10 @@ private fun StateGlassPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().padding(horizontal = MaterialTheme.spacing.lg),
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = MaterialTheme.spacing.lg),
         contentAlignment = Alignment.Center,
     ) {
         LiquidGlassSurface(

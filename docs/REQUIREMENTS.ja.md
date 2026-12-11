@@ -97,6 +97,9 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 
 - Android は CameraX (`camera-core` / `camera-camera2` / `camera-lifecycle` / `camera-view`) によるプレビューを行う。
 - iOS は Compose Multiplatform host 上で AVFoundation + UIKitView (`IOSCameraPreview`) によるネイティブプレビューを行う。
+- iOS の AVFoundation プレビューと写真は、`AVCaptureDevice.RotationCoordinator`（`SystemCameraRotationProvider`）で端末の向きに追従する。
+- iPhone Duo 向けに、前面カメラは開閉で内側と外側が自動で切り替わる仮想カメラを `AVCaptureDeviceDiscoverySession` で取得し、操作 UI は左右非対称のセーフエリアを避ける。
+- Xcode 27.2 の iPhone Duo シミュレータで iOS テストと、権限案内・カメラ未検出エラー・操作 UI の開閉表示、および開いた状態の縦向き表示を確認済み。権限付与直後はカメラ未検出エラーを表示したが、再起動後に操作 UI が表示された。仮想カメラの実映像、写真・録画、および実機での確認は未実施。
 - プレビュー状態は `Preparing` / `Showing` / `Error` で管理し (`PreviewState`)、初期化失敗・カメラ利用不可などのエラー種別 (`CameraError`) ごとにメッセージを表示する。
 - プレビュー失敗時は再試行操作を提供する。
 
