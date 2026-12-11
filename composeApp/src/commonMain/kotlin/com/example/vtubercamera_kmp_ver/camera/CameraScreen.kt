@@ -923,7 +923,8 @@ private fun CameraErrorState(
     onRetryPreview: () -> Unit,
     glass: LiquidGlassAppearance,
 ) {
-    StateGlassPanel(glass = glass) {
+    // カメラ映像のないエラー画面では Compose のガラスを使い、interop view の矩形背景を出さない。
+    StateGlassPanel(glass = glass, allowPlatformGlass = false) {
         Text(
             text = stringResource(error.toCameraMessage().messageRes),
             style = MaterialTheme.typography.headlineSmall,
@@ -933,6 +934,7 @@ private fun CameraErrorState(
         GlassActionButton(
             label = stringResource(Res.string.camera_retry_button),
             glass = glass,
+            allowPlatformGlass = false,
             onClick = onRetryPreview,
             modifier = Modifier.padding(top = MaterialTheme.spacing.lg),
         )
