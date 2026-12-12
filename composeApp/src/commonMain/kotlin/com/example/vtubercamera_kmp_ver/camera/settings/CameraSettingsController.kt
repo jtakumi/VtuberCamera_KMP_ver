@@ -1,6 +1,5 @@
 package com.example.vtubercamera_kmp_ver.camera.settings
 
-import com.example.vtubercamera_kmp_ver.camera.VideoRecordingState
 import com.example.vtubercamera_kmp_ver.camera.video.RecordingBgm
 import com.example.vtubercamera_kmp_ver.camera.video.VideoRecordingAudioOptions
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +17,7 @@ import vtubercamera_kmp_ver.composeapp.generated.resources.settings_error_save_f
  *
  * 設定は生成時に 1 度だけ同期で読み込む。保存済みの値は数個のプリミティブとファイル名だけで小さく、
  * 画面の初回描画から正しい背景を出すために、非同期の読み込み待ちを作らない。
- * BGM の再生は録画の状態と連動するため、[onRecordingStateChanged] で録画の開始 / 終了を受け取る。
+ * 録画の開始時は [prepareRecordingAudio] で BGM の混ぜ方を確定し、スピーカーの再生を止める。
  */
 class CameraSettingsController(
     private val repository: CameraSettingsRepository,
@@ -26,10 +25,6 @@ class CameraSettingsController(
 ) {
     private val _state = MutableStateFlow(CameraSettingsUiState())
     val state: StateFlow<CameraSettingsUiState> = _state.asStateFlow()
-
-    // 録画の開始に合わせて BGM を流し始めたか。録画の終了で止めるのは、この連動で流したときだけにする。
-    private var isBgmStartedByRecording = false
-    private var wasRecording = false
 
     init {
         bgmPlayer.onPlaybackFailed = ::onBgmPlaybackFailed
@@ -62,7 +57,6 @@ class CameraSettingsController(
             stopBgmPlayback()
             return
         }
-        isBgmStartedByRecording = false
         startBgmPlayback(track, settings.bgmVolume, startPositionMs = 0L)
     }
 
@@ -140,37 +134,13 @@ class CameraSettingsController(
     }
 
     /**
-     * 録画の状態を受け取り、録画の開始に合わせて BGM を頭から流し、終了で止める。
+     * 録画の開始時点の音声構成を返し、流している BGM を止める。
      *
-     * 連動は [CameraSettings.isBgmStartedWithRecording] が true で BGM が設定済みのときだけ。連動で流した
-     * BGM だけを録画の終了で止め、利用者が設定画面で流している BGM には触れない。
+     * 録画中の BGM はスピーカーから鳴らさず、ここで返す構成に従って録画側が音声ファイルから混ぜる。
+     * 録画と連動して流す設定ならば、BGM は頭から混ぜる。連動しない設定でも BGM を流していれば、
+     * その再生位置から混ぜる。流していなければ BGM は混ぜない。
      */
-    fun onRecordingStateChanged(recordingState: VideoRecordingState) {
-        val isRecording = recordingState == VideoRecordingState.Recording
-        val didStart = isRecording && !wasRecording
-        val didStop = !isRecording && wasRecording
-        wasRecording = isRecording
-
-        if (didStart) {
-            val settings = _state.value.settings
-            val track = settings.bgmTrack
-            if (settings.isBgmStartedWithRecording && track != null) {
-                isBgmStartedByRecording = true
-                startBgmPlayback(track, settings.bgmVolume, startPositionMs = 0L)
-            }
-        } else if (didStop && isBgmStartedByRecording) {
-            isBgmStartedByRecording = false
-            stopBgmPlayback()
-        }
-    }
-
-    /**
-     * 録画の開始時点の音声構成を返す。
-     *
-     * 録画と連動して流す設定ならば、BGM は頭から混ぜる。連動しない設定でも BGM がすでに流れていれば、
-     * その再生位置から混ぜる。流れていなければ BGM は混ぜない。
-     */
-    fun recordingAudioOptions(): VideoRecordingAudioOptions {
+    fun prepareRecordingAudio(): VideoRecordingAudioOptions {
         val settings = _state.value.settings
         val track = settings.bgmTrack
         val bgm = when {
@@ -179,6 +149,8 @@ class CameraSettingsController(
             _state.value.isBgmPlaying -> RecordingBgm(track, settings.bgmVolume, bgmPlayer.positionMs)
             else -> null
         }
+        // 再生位置を読んだ後、録画が始まる前に止める。
+        stopBgmPlayback()
         return VideoRecordingAudioOptions(
             bgm = bgm,
             isNoiseSuppressionEnabled = settings.isNoiseSuppressionEnabled,
@@ -186,11 +158,9 @@ class CameraSettingsController(
         )
     }
 
-    // アプリが背面へ回ったとき、設定画面で流している BGM を止める。録画中は録画の音声なので止めない。
+    // アプリが背面へ回ったとき、設定画面で流している BGM を止める。
     fun onAppBackgrounded() {
-        if (!wasRecording) {
-            stopBgmPlayback()
-        }
+        stopBgmPlayback()
     }
 
     // 画面の破棄時に BGM を止めてプレーヤーを解放する。
@@ -206,7 +176,6 @@ class CameraSettingsController(
         bgmPlayer.play(track, volume, startPositionMs)
             .onSuccess { _state.update { it.copy(isBgmPlaying = true) } }
             .onFailure {
-                isBgmStartedByRecording = false
                 _state.update {
                     it.copy(isBgmPlaying = false, messageRes = Res.string.settings_error_bgm_play_failed)
                 }
@@ -220,7 +189,6 @@ class CameraSettingsController(
 
     // プレーヤーが再生の途中で失敗した通知。再生中の表示を落とし、失敗の案内を出す。
     private fun onBgmPlaybackFailed() {
-        isBgmStartedByRecording = false
         _state.update { it.copy(isBgmPlaying = false, messageRes = Res.string.settings_error_bgm_play_failed) }
     }
 

@@ -68,7 +68,7 @@ class CameraViewModel(
     private val videoRecordingController = VideoRecordingController(
         cameraRepository = cameraRepository,
         scope = viewModelScope,
-        audioOptionsProvider = settingsController::recordingAudioOptions,
+        audioOptionsProvider = settingsController::prepareRecordingAudio,
     )
     private val captureModeController = CameraCaptureModeController()
     private val faceTrackingPresenter = FaceTrackingPresenter()
@@ -143,7 +143,6 @@ class CameraViewModel(
         mirrorScope.launch {
             videoRecordingController.state.collect { videoRecording ->
                 _uiState.update { it.copy(videoRecording = videoRecording) }
-                settingsController.onRecordingStateChanged(videoRecording)
             }
         }
         mirrorScope.launch {
