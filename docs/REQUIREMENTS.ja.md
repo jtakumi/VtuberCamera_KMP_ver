@@ -285,14 +285,14 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 
 - 状態は `CameraSettingsController`（`camera/settings`）が `CameraSettings` として保持し、`CameraViewModel` 経由で `CameraUiState.settings` へ公開する。永続化は `CameraSettingsRepository`（Android: `SharedPreferences`、iOS: `NSUserDefaults`）。保存に失敗しても画面上の設定は有効なままで、設定ダイアログへ案内を出す。
 - 取り込んだファイルはアプリ専用領域（Android: `filesDir`、iOS: Application Support）へコピーし、設定には相対ファイル名だけを保存する。差し替え・削除したファイルは削除する。ファイルが消えているときは未設定として扱う。
-- **BGM**: 音声ファイルを選択し（Android `OpenDocument`、iOS `UIDocumentPickerViewController`）、再生可能か検証してから取り込む。音量（0〜1、既定 0.5）をスライダーで調整し、設定ダイアログで再生 / 停止できる。常にループ再生する（Android `MediaPlayer`、iOS `AVAudioPlayer`）。アプリが背面へ回ると、録画中でなければ止める。
-- **録画開始と同時に BGM を再生**（トグル、既定オン）: オンのとき、録画の開始（`Recording` へ遷移）で BGM を頭から流し、録画の終了で止める（連動で流した BGM だけを止める）。オフのときは連動せず、設定ダイアログで流している BGM がそのまま録画へ入る。
-- **BGM の録画への混合**: iOS は ReplayKit がアプリの再生音を録るため追加処理なし。Android は `MediaRecorder` が映像だけを録り、音声を `MixedAudioRecorder`（`AudioRecord` のマイク + `BgmPcmDecoder` でデコードした BGM を 44.1kHz モノラルへ変換して加算 → `AacFileWriter` で AAC）で別録りし、停止後に `mergeVideoAndAudio` で 1 つの MP4 へ結合してから MediaStore へ書く。録画の開始時点の構成を `VideoRecordingAudioOptions` として `CameraRepository.startVideoRecording` へ渡す。BGM も雑音抑制も使わない録画は従来どおり `MediaRecorder` のマイク音声。音声だけ作れなかったときは映像のみで保存する。マイク権限が無くても、BGM があれば BGM だけの音声を入れる。
+- **BGM**: 音声ファイルを選択し（Android `OpenDocument`、iOS `UIDocumentPickerViewController`）、再生可能か検証してから取り込む。音量（0〜1、既定 0.5）をスライダーで調整し、設定ダイアログで再生 / 停止できる。常にループ再生する（Android `MediaPlayer`、iOS `AVAudioPlayer`）。アプリが背面へ回ると止める。
+- **録画の最初から BGM を入れる**（トグル、既定オン）: オンのとき、BGM を頭から録画へ混ぜる。オフのときは、設定ダイアログで再生中の BGM をその再生位置から混ぜる（再生していなければ混ぜない）。どちらの場合も録画中はスピーカーから BGM を鳴らさず、再生中の BGM は録画開始時に止め、録画後も再開しない。
+- **BGM の録画への混合**: iOS は停止後の合成で BGM の音声ファイルを映像の長さまで繰り返して重ねる（BGM を読めないときは BGM なしで保存する）。Android は `MediaRecorder` が映像だけを録り、音声を `MixedAudioRecorder`（`AudioRecord` のマイク + `BgmPcmDecoder` でデコードした BGM を 44.1kHz モノラルへ変換して加算 → `AacFileWriter` で AAC）で別録りし、停止後に `mergeVideoAndAudio` で 1 つの MP4 へ結合してから MediaStore へ書く。録画の開始時点の構成を `VideoRecordingAudioOptions` として `CameraRepository.startVideoRecording` へ渡す。BGM も雑音抑制も使わない録画は従来どおり `MediaRecorder` のマイク音声。音声だけ作れなかったときは映像のみで保存する。マイク権限が無くても、BGM があれば BGM だけの音声を入れる。
 - **マイク録音音量**（スライダー、0〜200%、既定 100%）: `VideoRecordingAudioOptions.microphoneGain` を録画開始時に固定し、マイク音声にのみ適用する。Android は `MixedAudioRecorder` の PCM ミックス時に適用する。iOS は ReplayKit で画面とアプリ音声を録り、`AVAudioEngine` input tap で gain を適用したマイク音声を別トラックへ記録する。停止後に `AVMutableComposition` と `AVAudioMix` で音声を合成して MP4 へ書き出す。マイク権限が拒否された場合はマイクなしで録画する。設計と制約は [`IOS_RECORDING_MICROPHONE_GAIN_DESIGN.ja.md`](IOS_RECORDING_MICROPHONE_GAIN_DESIGN.ja.md) を参照。
-- **雑音抑制**（トグル、既定オフ）: 次の録画から有効。Android は `AudioRecord` に `NoiseSuppressor` をかける（端末が非対応なら抑制なしで続け、ログに残す）。iOS は録画の間だけ音声セッションを `voiceChat` モードにして OS の処理に任せる（BGM の音質は録音モードより落ちる）。
+- **雑音抑制**（トグル、既定オフ）: 次の録画から有効。Android は `AudioRecord` に `NoiseSuppressor` をかける（端末が非対応なら抑制なしで続け、ログに残す）。iOS は録画の間だけ音声セッションを `voiceChat` モードにして OS の処理に任せる。
 - **背景画像**: 画像を選択すると、取り込み時に長辺 2560 px 以内の JPEG へ縮小する（向きは反映済み）。画像は背景プリセットの単色の上に全面で重ね、削除すると単色の背景プリセットへ戻る。映す範囲は `BackgroundImageCrop`（中心 0〜1 と拡大率 1〜5）で、設定ダイアログの枠（画面と同じ縦横比）をドラッグ / ピンチして決める。実際の範囲は画面の縦横比から `visibleRegion` で求め、画面・設定ダイアログの枠・写真の合成・iOS の native view で同じ式を使う。iOS は native view が Compose の描画より前面に出るため、`CameraPreviewContainerView` の `UIImageView`（`contentsRect`）で描き、avatar の native renderer は透明（`Camera`）でクリアする。写真撮影（Android）は撮影画像へ同じ範囲で背景画像を合成する。
 - 設定ダイアログは録画中と UI 非表示モード中は開かない。
-- 注記: iOS の雑音抑制と BGM の録画への入り方は、ReplayKit と OS の音声処理に依存するため、実機での確認が必要。
+- 注記: iOS の雑音抑制と BGM の合成は、ReplayKit と OS の音声処理に依存するため、実機での確認が必要。
 
 ## 5. 将来要件（未実装・計画中）
 
