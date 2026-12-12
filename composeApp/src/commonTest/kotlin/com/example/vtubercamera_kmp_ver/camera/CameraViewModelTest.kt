@@ -15,7 +15,6 @@ import com.example.vtubercamera_kmp_ver.camera.gesture.PinchGestureTarget
 import com.example.vtubercamera_kmp_ver.camera.settings.CameraSettings
 import com.example.vtubercamera_kmp_ver.camera.settings.MediaPickResult
 import com.example.vtubercamera_kmp_ver.camera.settings.StoredMedia
-import com.example.vtubercamera_kmp_ver.camera.testing.FakeBgmPlayer
 import com.example.vtubercamera_kmp_ver.camera.testing.FakeCameraRepository
 import com.example.vtubercamera_kmp_ver.camera.testing.FakeCameraSettingsRepository
 import com.example.vtubercamera_kmp_ver.camera.testing.FakeCameraSettingsPlatform
@@ -1128,17 +1127,9 @@ class CameraViewModelTest {
             ),
             cameraRepository.startVideoRecordingRequests,
         )
-        assertEquals(
-            listOf(FakeBgmPlayer.PlayRequest(track, 0.7f, 0L)),
-            settingsPlatform.bgmPlayer.playRequests,
-        )
-        assertEquals(true, viewModel.uiState.value.settings.isBgmPlaying)
-
-        viewModel.onToggleVideoRecording()
-        advanceUntilIdle()
-
+        // 録画中の BGM はスピーカーから鳴らさない。
+        assertEquals(emptyList(), settingsPlatform.bgmPlayer.playRequests)
         assertEquals(false, viewModel.uiState.value.settings.isBgmPlaying)
-        assertEquals(false, settingsPlatform.bgmPlayer.isPlaying)
     }
 
     @Test

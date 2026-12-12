@@ -5,6 +5,7 @@
 
 package com.example.vtubercamera_kmp_ver.camera
 
+import com.example.vtubercamera_kmp_ver.camera.video.RecordingBgm
 import com.example.vtubercamera_kmp_ver.camera.video.VideoRecordingAudioOptions
 import com.example.vtubercamera_kmp_ver.camera.settings.MAX_MICROPHONE_VOLUME
 import com.example.vtubercamera_kmp_ver.camera.settings.MIN_MICROPHONE_VOLUME
@@ -42,12 +43,16 @@ import platform.AVFoundation.AVMutableCompositionTrack
 import platform.AVFoundation.AVMutableAudioMix
 import platform.AVFoundation.AVMutableAudioMixInputParameters
 import platform.AVFoundation.AVAssetTrack
+import platform.CoreMedia.CMTimeAdd
+import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMake
+import platform.CoreMedia.CMTimeMakeWithSeconds
 import platform.CoreMedia.CMTimeRangeMake
 import platform.AVFoundation.addMutableTrackWithMediaType
 import platform.AVFoundation.setAudioMix
 import platform.AVFoundation.tracksWithMediaType
 import platform.Foundation.NSError
+import platform.Foundation.NSLog
 import platform.Foundation.NSNumber
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
@@ -58,10 +63,11 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
 /**
- * ReplayKit で画面とアプリ音声を録画し、マイクを別録りしてから音量を調整して合成する。
+ * ReplayKit で画面とアプリ音声を録画し、マイクを別録りしてから音量を調整して BGM とともに合成する。
  *
  * ReplayKit の完成動画ではマイク音声だけを加工できないため、AVAudioEngine でマイク PCM を別ファイルへ記録する。
  * PCM サンプルへ [VideoRecordingAudioOptions.microphoneGain] を適用してから映像・アプリ音声と合成し、Photos へ保存する。
+ * BGM は録画中にスピーカーから鳴らさないため、[VideoRecordingAudioOptions.bgm] の音声ファイルを合成時に重ねる。
  */
 internal class IOSScreenVideoRecorder : IOSVideoRecorder {
     override fun startRecording(
@@ -82,6 +88,7 @@ internal class IOSScreenVideoRecorder : IOSVideoRecorder {
                 MAX_MICROPHONE_VOLUME,
             ),
             restoreAudioSession = audioOptions.isNoiseSuppressionEnabled,
+            bgm = audioOptions.bgm,
             onFinalized = onceOnMain(onFinalized),
         )
         session.begin()
@@ -94,6 +101,7 @@ private class IOSScreenRecordingSession(
     private val replayRecorder: RPScreenRecorder,
     private val microphoneGain: Float,
     private val restoreAudioSession: Boolean,
+    private val bgm: RecordingBgm?,
     private val onFinalized: (uri: String?, error: Throwable?) -> Unit,
 ) {
     private val replayPath = temporaryRecordingPath("screen")
@@ -173,11 +181,8 @@ private class IOSScreenRecordingSession(
                     finish(null, error.toThrowable())
                 } else if (microphoneFailure != null) {
                     finish(null, microphoneFailure)
-                } else if (microphoneFileIsAvailable()) {
-                    mergeRecordings(
-                        replayUrl = replayUrl,
-                        microphoneUrl = NSURL.fileURLWithPath(microphonePath),
-                    ) { mergeError ->
+                } else if (bgm != null || microphoneFileIsAvailable()) {
+                    mergeRecordings(replayUrl) { mergeError ->
                         if (mergeError != null) {
                             finish(null, mergeError)
                         } else {
@@ -191,15 +196,13 @@ private class IOSScreenRecordingSession(
         }
     }
 
-    // ReplayKit の映像とアプリ音声を維持し、マイクトラックだけに音量を適用した MP4 を作る。
+    // ReplayKit の映像とアプリ音声を維持し、マイクと BGM のトラックを重ねた MP4 を作る。
     private fun mergeRecordings(
         replayUrl: NSURL,
-        microphoneUrl: NSURL,
         onComplete: (Throwable?) -> Unit,
     ) {
         try {
             val screenAsset = AVAsset.assetWithURL(replayUrl)
-            val microphoneAsset = AVAsset.assetWithURL(microphoneUrl)
             val composition = AVMutableComposition()
             val zeroTime = CMTimeMake(value = 0L, timescale = 1)
             val timeRange = CMTimeRangeMake(zeroTime, screenAsset.duration)
@@ -217,23 +220,10 @@ private class IOSScreenRecordingSession(
                 }
             }
 
-            val sourceMicrophoneTrack = microphoneAsset.tracksWithMediaType(AVMediaTypeAudio)
-                .filterIsInstance<AVAssetTrack>()
-                .firstOrNull()
-            if (sourceMicrophoneTrack == null) {
-                saveToPhotos(replayUrl)
-                return
-            }
-            val microphoneTrack = checkNotNull(
-                composition.addMutableTrackWithMediaType(AVMediaTypeAudio, preferredTrackID = INVALID_TRACK_ID),
-            ) { "Failed to create a microphone composition track" }
-            val microphoneTimeRange = CMTimeRangeMake(zeroTime, microphoneAsset.duration)
-            insertTrack(sourceMicrophoneTrack, microphoneTrack, microphoneTimeRange)
-
-            val microphoneParameters = AVMutableAudioMixInputParameters.audioMixInputParametersWithTrack(microphoneTrack)
-            microphoneParameters.setVolume(1f, atTime = zeroTime)
+            if (microphoneFileIsAvailable()) addMicrophoneTrack(composition)
+            val bgmParameters = bgm?.let { addBgmTrack(composition, it, CMTimeGetSeconds(screenAsset.duration)) }
             val audioMix = AVMutableAudioMix()
-            audioMix.setInputParameters(listOf(microphoneParameters))
+            audioMix.setInputParameters(listOfNotNull(bgmParameters))
 
             val exportSession = AVAssetExportSession(
                 asset = composition,
@@ -260,25 +250,16 @@ private class IOSScreenRecordingSession(
         }
     }
 
-    // 指定した時間範囲の映像または音声を composition track へ挿入する。
-    private fun insertTrack(
-        source: platform.AVFoundation.AVAssetTrack,
-        destination: AVMutableCompositionTrack,
-        timeRange: kotlinx.cinterop.CValue<platform.CoreMedia.CMTimeRange>,
-    ) {
-        memScoped {
-            val error = alloc<ObjCObjectVar<NSError?>>()
-            check(
-                destination.insertTimeRange(
-                    timeRange,
-                    ofTrack = source,
-                    atTime = CMTimeMake(value = 0, timescale = 1),
-                    error = error.ptr,
-                ),
-            ) {
-                "Failed to combine recording tracks: ${error.value?.localizedDescription}"
-            }
-        }
+    // 別録りしたマイク音声を composition へ追加する。音量は録音時に適用済み。
+    private fun addMicrophoneTrack(composition: AVMutableComposition) {
+        val asset = AVAsset.assetWithURL(NSURL.fileURLWithPath(microphonePath))
+        val source = asset.tracksWithMediaType(AVMediaTypeAudio)
+            .filterIsInstance<AVAssetTrack>()
+            .firstOrNull() ?: return
+        val destination = checkNotNull(
+            composition.addMutableTrackWithMediaType(AVMediaTypeAudio, preferredTrackID = INVALID_TRACK_ID),
+        ) { "Failed to create a microphone composition track" }
+        insertTrack(source, destination, CMTimeRangeMake(CMTimeMake(value = 0L, timescale = 1), asset.duration))
     }
 
     // マイク録音ファイルが存在するときだけ合成する。
@@ -308,6 +289,90 @@ private class IOSScreenRecordingSession(
         if (restoreAudioSession) restoreDefaultAudioSessionMode()
         onFinalized(uri, error)
     }
+}
+
+// BGM を映像の長さまで繰り返して追加し、設定音量を適用する mix parameters を返す。
+// BGM を読めないときは null を返し、録画そのものは BGM なしで保存する。
+internal fun addBgmTrack(
+    composition: AVMutableComposition,
+    bgm: RecordingBgm,
+    videoSeconds: Double,
+): AVMutableAudioMixInputParameters? {
+    val asset = resolveStoredMediaPath(bgm.track)?.let { AVAsset.assetWithURL(NSURL.fileURLWithPath(it)) }
+    val source = asset?.tracksWithMediaType(AVMediaTypeAudio)
+        ?.filterIsInstance<AVAssetTrack>()
+        ?.firstOrNull()
+    if (source == null) {
+        NSLog("ScreenRecorder: the BGM could not be read, so it is left out of the recording")
+        return null
+    }
+    val segments = bgmLoopSegments(
+        startSeconds = bgm.startPositionMs / MILLIS_PER_SECOND,
+        bgmSeconds = CMTimeGetSeconds(asset.duration),
+        videoSeconds = videoSeconds,
+    )
+    val destination = checkNotNull(
+        composition.addMutableTrackWithMediaType(AVMediaTypeAudio, preferredTrackID = INVALID_TRACK_ID),
+    ) { "Failed to create a BGM composition track" }
+    var cursor = CMTimeMake(value = 0L, timescale = 1)
+    for (segment in segments) {
+        val duration = CMTimeMakeWithSeconds(segment.durationSeconds, preferredTimescale = BGM_TIMESCALE)
+        val from = CMTimeMakeWithSeconds(segment.fromSeconds, preferredTimescale = BGM_TIMESCALE)
+        insertTrack(source, destination, CMTimeRangeMake(from, duration), atTime = cursor)
+        cursor = CMTimeAdd(cursor, duration)
+    }
+    return AVMutableAudioMixInputParameters.audioMixInputParametersWithTrack(destination).apply {
+        setVolume(bgm.volume, atTime = CMTimeMake(value = 0L, timescale = 1))
+    }
+}
+
+// 指定した時間範囲の映像または音声を composition track へ挿入する。
+private fun insertTrack(
+    source: platform.AVFoundation.AVAssetTrack,
+    destination: AVMutableCompositionTrack,
+    timeRange: kotlinx.cinterop.CValue<platform.CoreMedia.CMTimeRange>,
+    atTime: kotlinx.cinterop.CValue<platform.CoreMedia.CMTime> = CMTimeMake(value = 0, timescale = 1),
+) {
+    memScoped {
+        val error = alloc<ObjCObjectVar<NSError?>>()
+        check(
+            destination.insertTimeRange(
+                timeRange,
+                ofTrack = source,
+                atTime = atTime,
+                error = error.ptr,
+            ),
+        ) {
+            "Failed to combine recording tracks: ${error.value?.localizedDescription}"
+        }
+    }
+}
+
+/** BGM のうち [fromSeconds] から [durationSeconds] 秒ぶんを切り出す区間。 */
+internal data class BgmSegment(val fromSeconds: Double, val durationSeconds: Double)
+
+/**
+ * 長さ [videoSeconds] の映像を BGM のループで埋める区間を、先頭から順に返す。
+ *
+ * 最初の区間は [startSeconds]（BGM の長さを超えるときは周回した位置）から始め、以降は BGM の頭から繰り返す。
+ * どちらかの長さが正の有限値でないときは空を返す。
+ */
+internal fun bgmLoopSegments(
+    startSeconds: Double,
+    bgmSeconds: Double,
+    videoSeconds: Double,
+): List<BgmSegment> {
+    if (!bgmSeconds.isFinite() || !videoSeconds.isFinite() || bgmSeconds < MIN_BGM_SECONDS) return emptyList()
+    val segments = mutableListOf<BgmSegment>()
+    var from = startSeconds.coerceAtLeast(0.0) % bgmSeconds
+    var remaining = videoSeconds
+    while (remaining > 0.0) {
+        val duration = minOf(bgmSeconds - from, remaining)
+        segments += BgmSegment(from, duration)
+        remaining -= duration
+        from = 0.0
+    }
+    return segments
 }
 
 // 完了通知を 1 度だけ main queue から呼ぶ。
@@ -437,3 +502,7 @@ private class IOSMicrophoneGainRecorder(
 private const val MICROPHONE_BUS = 0uL
 private const val MICROPHONE_BUFFER_FRAMES = 1_024u
 private const val INVALID_TRACK_ID = 0
+private const val MILLIS_PER_SECOND = 1_000.0
+private const val BGM_TIMESCALE = 44_100
+// これより短い音声は BGM として繰り返さない。区間が際限なく増えるのを防ぐ。
+private const val MIN_BGM_SECONDS = 0.1
