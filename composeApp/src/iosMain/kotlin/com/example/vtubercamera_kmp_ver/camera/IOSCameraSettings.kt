@@ -238,8 +238,8 @@ internal fun restoreDefaultAudioSessionMode() {
 }
 
 /**
- * [AVAudioPlayer] で BGM をループ再生する。ReplayKit は録画中のアプリの再生音を録るため、ここで鳴らした BGM は
- * そのまま録画に入る。
+ * [AVAudioPlayer] で BGM をループ再生する。設定画面の試聴に使い、録画中は鳴らさない。
+ * 録画への BGM は [IOSScreenVideoRecorder] が音声ファイルから合成する。
  */
 internal class IOSBgmPlayer(
     private val resolvePath: (StoredMedia) -> String? = ::resolveStoredMediaPath,

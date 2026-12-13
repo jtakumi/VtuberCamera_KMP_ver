@@ -1,7 +1,5 @@
 package com.example.vtubercamera_kmp_ver.camera.settings
 
-import com.example.vtubercamera_kmp_ver.camera.CameraError
-import com.example.vtubercamera_kmp_ver.camera.VideoRecordingState
 import com.example.vtubercamera_kmp_ver.camera.testing.FakeBgmPlayer
 import com.example.vtubercamera_kmp_ver.camera.testing.FakeCameraSettingsRepository
 import com.example.vtubercamera_kmp_ver.camera.video.RecordingBgm
@@ -289,99 +287,21 @@ class CameraSettingsControllerTest {
     }
 
     @Test
-    fun recordingStart_withAutoStart_playsFromTheBeginningAndStopsWhenRecordingEnds() {
-        val player = FakeBgmPlayer()
-        val controller = createController(
-            repository = FakeCameraSettingsRepository(CameraSettings(bgmTrack = track, bgmVolume = 0.4f)),
-            player = player,
-        )
-
-        controller.onRecordingStateChanged(VideoRecordingState.Recording)
-
-        assertTrue(controller.state.value.isBgmPlaying)
-        assertEquals(listOf(FakeBgmPlayer.PlayRequest(track, 0.4f, 0L)), player.playRequests)
-
-        controller.onRecordingStateChanged(VideoRecordingState.Finalizing)
-
-        assertFalse(controller.state.value.isBgmPlaying)
-        assertFalse(player.isPlaying)
-    }
-
-    @Test
-    fun recordingStart_withoutAutoStart_leavesPlaybackAlone() {
-        val player = FakeBgmPlayer()
-        val controller = createController(
-            repository = FakeCameraSettingsRepository(
-                CameraSettings(bgmTrack = track, isBgmStartedWithRecording = false),
-            ),
-            player = player,
-        )
-
-        controller.onRecordingStateChanged(VideoRecordingState.Recording)
-
-        assertTrue(player.playRequests.isEmpty())
-        assertFalse(controller.state.value.isBgmPlaying)
-    }
-
-    @Test
-    fun recordingEnd_doesNotStopBgmThatTheUserStartedManually() {
-        val player = FakeBgmPlayer()
-        val controller = createController(
-            repository = FakeCameraSettingsRepository(
-                CameraSettings(bgmTrack = track, isBgmStartedWithRecording = false),
-            ),
-            player = player,
-        )
-        controller.onToggleBgmPlayback()
-
-        controller.onRecordingStateChanged(VideoRecordingState.Recording)
-        controller.onRecordingStateChanged(VideoRecordingState.Succeeded("uri"))
-
-        assertTrue(controller.state.value.isBgmPlaying)
-        assertTrue(player.isPlaying)
-    }
-
-    @Test
-    fun recordingStart_withoutTrack_doesNotPlay() {
-        val player = FakeBgmPlayer()
-        val controller = createController(player = player)
-
-        controller.onRecordingStateChanged(VideoRecordingState.Recording)
-
-        assertTrue(player.playRequests.isEmpty())
-    }
-
-    @Test
-    fun recordingStart_whenPlayFails_showsMessageAndDoesNotStopLater() {
-        val player = FakeBgmPlayer(playResult = Result.failure(IllegalStateException("no audio")))
-        val controller = createController(
-            repository = FakeCameraSettingsRepository(CameraSettings(bgmTrack = track)),
-            player = player,
-        )
-
-        controller.onRecordingStateChanged(VideoRecordingState.Recording)
-        controller.onRecordingStateChanged(VideoRecordingState.Failed(CameraError.VideoRecordFailed))
-
-        assertEquals(Res.string.settings_error_bgm_play_failed, controller.state.value.messageRes)
-        assertEquals(0, player.stopCallCount)
-    }
-
-    @Test
-    fun recordingAudioOptions_withAutoStart_mixesBgmFromTheBeginning() {
+    fun prepareRecordingAudio_withAutoStart_mixesBgmFromTheBeginning() {
         val controller = createController(
             repository = FakeCameraSettingsRepository(
                 CameraSettings(bgmTrack = track, bgmVolume = 0.6f, isNoiseSuppressionEnabled = true),
             ),
         )
 
-        val options = controller.recordingAudioOptions()
+        val options = controller.prepareRecordingAudio()
 
         assertEquals(RecordingBgm(track, 0.6f, 0L), options.bgm)
         assertTrue(options.isNoiseSuppressionEnabled)
     }
 
     @Test
-    fun recordingAudioOptions_withoutAutoStart_mixesOnlyWhilePlaying() {
+    fun prepareRecordingAudio_withoutAutoStart_mixesOnlyWhilePlaying() {
         val player = FakeBgmPlayer()
         val controller = createController(
             repository = FakeCameraSettingsRepository(
@@ -390,51 +310,77 @@ class CameraSettingsControllerTest {
             player = player,
         )
 
-        assertNull(controller.recordingAudioOptions().bgm)
+        assertNull(controller.prepareRecordingAudio().bgm)
 
         controller.onToggleBgmPlayback()
         player.positionMs = 12_345L
 
-        assertEquals(RecordingBgm(track, 0.6f, 12_345L), controller.recordingAudioOptions().bgm)
+        assertEquals(RecordingBgm(track, 0.6f, 12_345L), controller.prepareRecordingAudio().bgm)
     }
 
     @Test
-    fun recordingAudioOptions_withoutTrack_hasNoBgm() {
+    fun prepareRecordingAudio_withoutTrack_hasNoBgm() {
         val controller = createController()
 
-        assertNull(controller.recordingAudioOptions().bgm)
-        assertFalse(controller.recordingAudioOptions().isNoiseSuppressionEnabled)
+        assertNull(controller.prepareRecordingAudio().bgm)
+        assertFalse(controller.prepareRecordingAudio().isNoiseSuppressionEnabled)
     }
 
     @Test
-    fun recordingAudioOptions_includesConfiguredMicrophoneGain() {
+    fun prepareRecordingAudio_includesConfiguredMicrophoneGain() {
         val controller = createController(
             repository = FakeCameraSettingsRepository(CameraSettings(microphoneVolume = 1.75f)),
         )
 
-        assertEquals(1.75f, controller.recordingAudioOptions().microphoneGain)
+        assertEquals(1.75f, controller.prepareRecordingAudio().microphoneGain)
     }
 
     @Test
-    fun onAppBackgrounded_stopsManualPlaybackButNotWhileRecording() {
+    fun prepareRecordingAudio_withAutoStart_doesNotPlayThroughTheSpeaker() {
+        val player = FakeBgmPlayer()
+        val controller = createController(
+            repository = FakeCameraSettingsRepository(CameraSettings(bgmTrack = track)),
+            player = player,
+        )
+
+        controller.prepareRecordingAudio()
+
+        assertTrue(player.playRequests.isEmpty())
+        assertFalse(controller.state.value.isBgmPlaying)
+    }
+
+    @Test
+    fun prepareRecordingAudio_stopsManualPlaybackAfterReadingThePosition() {
         val player = FakeBgmPlayer()
         val controller = createController(
             repository = FakeCameraSettingsRepository(
-                CameraSettings(bgmTrack = track, isBgmStartedWithRecording = false),
+                CameraSettings(bgmTrack = track, bgmVolume = 0.6f, isBgmStartedWithRecording = false),
             ),
+            player = player,
+        )
+        controller.onToggleBgmPlayback()
+        player.positionMs = 12_345L
+
+        val options = controller.prepareRecordingAudio()
+
+        assertEquals(RecordingBgm(track, 0.6f, 12_345L), options.bgm)
+        assertFalse(player.isPlaying)
+        assertFalse(controller.state.value.isBgmPlaying)
+    }
+
+    @Test
+    fun onAppBackgrounded_stopsManualPlayback() {
+        val player = FakeBgmPlayer()
+        val controller = createController(
+            repository = FakeCameraSettingsRepository(CameraSettings(bgmTrack = track)),
             player = player,
         )
         controller.onToggleBgmPlayback()
 
         controller.onAppBackgrounded()
 
+        assertFalse(player.isPlaying)
         assertFalse(controller.state.value.isBgmPlaying)
-
-        controller.onToggleBgmPlayback()
-        controller.onRecordingStateChanged(VideoRecordingState.Recording)
-        controller.onAppBackgrounded()
-
-        assertTrue(controller.state.value.isBgmPlaying)
     }
 
     @Test
