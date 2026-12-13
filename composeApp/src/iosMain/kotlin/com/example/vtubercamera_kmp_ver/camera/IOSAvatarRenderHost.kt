@@ -2,6 +2,7 @@ package com.example.vtubercamera_kmp_ver.camera
 
 import platform.Foundation.NSLog
 import platform.UIKit.UIView
+import platform.UIKit.UIImage
 
 /**
  * iosApp が持つ Filament renderer の host view を、shared Compose の avatar layer へ差し込むための契約。
@@ -16,6 +17,9 @@ interface AvatarRenderHostViewProvider {
 
     /** [makeHostView] が返した host view の renderer 資源を破棄する。 */
     fun releaseHostView(hostView: UIView)
+
+    /** Reads the rendered avatar with transparency for photo compositing. */
+    fun captureAvatarImage(hostView: UIView, onComplete: (UIImage?) -> Unit)
 }
 
 /**
@@ -54,5 +58,10 @@ object IOSAvatarRenderHost {
             activeHostView = null
         }
         viewProvider?.releaseHostView(hostView)
+    }
+
+    internal fun captureAvatarImage(hostView: UIView, onComplete: (UIImage?) -> Unit) {
+        val provider = viewProvider
+        if (provider == null) onComplete(null) else provider.captureAvatarImage(hostView, onComplete)
     }
 }

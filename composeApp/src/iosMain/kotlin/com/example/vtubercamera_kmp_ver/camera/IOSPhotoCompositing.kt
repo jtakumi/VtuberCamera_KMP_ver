@@ -5,41 +5,67 @@
 
 package com.example.vtubercamera_kmp_ver.camera
 
+import androidx.compose.ui.graphics.Color
+import com.example.vtubercamera_kmp_ver.camera.settings.BackgroundImageCrop
+import com.example.vtubercamera_kmp_ver.camera.settings.visibleRegion
 import kotlinx.cinterop.useContents
-import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
+import platform.UIKit.UIColor
 import platform.UIKit.UIGraphicsBeginImageContextWithOptions
 import platform.UIKit.UIGraphicsEndImageContext
 import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import platform.UIKit.UIImage
 import platform.UIKit.UIView
 
-/**
- * カメラ映像の画像へ、[overlayView]（Filament の avatar host view）の現在の表示を重ねた画像を返す。
- *
- * avatar は Metal layer へ透明背景で描かれるため、画面と同じ見た目になるようカメラ映像を下地に描いてから
- * overlay を描く。overlay が無い、または描画できないときは元の画像をそのまま返す。
- * UIKit の描画 API を使うため main thread から呼ぶ。
- */
-internal fun UIImage.compositedWithOverlay(overlayView: UIView?): UIImage {
-    if (overlayView == null) {
-        return this
-    }
-    val hasOverlayArea = overlayView.bounds.useContents { size.width > 0.0 && size.height > 0.0 }
-    if (!hasOverlayArea) {
-        return this
+/** Draw the same solid color, cropped background image, and avatar as the iOS preview. */
+internal fun UIImage.compositedWithBackgroundAndOverlay(
+    backgroundColor: Color,
+    backgroundImage: UIImage?,
+    backgroundImageCrop: BackgroundImageCrop,
+    overlayView: UIView?,
+    overlayImage: UIImage? = null,
+): UIImage? {
+    val imageRect = size.useContents { CGRectMake(0.0, 0.0, width, height) }
+    val imageAspectRatio = backgroundImage?.size?.useContents {
+        if (height > 0.0) (width / height).toFloat() else 0f
+    } ?: 0f
+    val outputAspectRatio = size.useContents {
+        if (height > 0.0) (width / height).toFloat() else 0f
     }
 
-    UIGraphicsBeginImageContextWithOptions(size, false, scale)
+    UIGraphicsBeginImageContextWithOptions(size, true, scale)
     try {
-        drawAtPoint(CGPointMake(0.0, 0.0))
-        // overlay は camera view と同じ全画面サイズで配置されるため、画像全体へ引き伸ばして描く。
-        val imageRect = size.useContents { CGRectMake(0.0, 0.0, width, height) }
-        val didDraw = overlayView.drawViewHierarchyInRect(imageRect, afterScreenUpdates = false)
-        if (!didDraw) {
-            return this
+        UIColor.colorWithRed(
+            red = backgroundColor.red.toDouble(),
+            green = backgroundColor.green.toDouble(),
+            blue = backgroundColor.blue.toDouble(),
+            alpha = 1.0,
+        ).setFill()
+        platform.UIKit.UIRectFill(imageRect)
+        if (backgroundImage != null) {
+            val region = backgroundImageCrop.visibleRegion(imageAspectRatio, outputAspectRatio)
+            val source = backgroundImage.size.useContents {
+                CGRectMake(
+                    region.left * width,
+                    region.top * height,
+                    region.width * width,
+                    region.height * height,
+                )
+            }
+            val cropped = backgroundImage.CGImage?.let {
+                platform.CoreGraphics.CGImageCreateWithImageInRect(it, source)
+            }
+            if (cropped != null) {
+                UIImage.imageWithCGImage(cropped).drawInRect(imageRect)
+                platform.CoreGraphics.CGImageRelease(cropped)
+            }
         }
-        return UIGraphicsGetImageFromCurrentImageContext() ?: this
+        if (overlayImage != null) {
+            overlayImage.drawInRect(imageRect)
+        } else if (overlayView != null && overlayView.bounds.useContents { size.width > 0.0 && size.height > 0.0 }) {
+            overlayView.drawViewHierarchyInRect(imageRect, afterScreenUpdates = false)
+        }
+        return UIGraphicsGetImageFromCurrentImageContext()
     } finally {
         UIGraphicsEndImageContext()
     }

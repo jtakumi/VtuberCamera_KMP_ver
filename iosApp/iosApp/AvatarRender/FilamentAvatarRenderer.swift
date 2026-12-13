@@ -60,6 +60,10 @@ final class FilamentAvatarRenderer {
         bridge.drawIfNeeded()
     }
 
+    func captureAvatarImage(_ onComplete: @escaping (UIImage?) -> Void) {
+        bridge.captureAvatarImage(completion: onComplete)
+    }
+
     /// Loads the selected avatar into Filament, falling back to the static metadata preview when
     /// the SDK is unavailable or the asset cannot be rendered.
     func applySelectedAvatar(_ payload: IOSVrmAssetPayload) {

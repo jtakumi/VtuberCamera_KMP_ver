@@ -30,6 +30,14 @@ final class FilamentAvatarRenderHostProvider: NSObject, @preconcurrency AvatarRe
         }
         session.teardown()
     }
+
+    func captureAvatarImage(hostView: UIView, onComplete: @escaping (UIImage?) -> Void) {
+        guard let session = sessionsByHostView[ObjectIdentifier(hostView)] else {
+            onComplete(nil)
+            return
+        }
+        session.captureAvatarImage(onComplete)
+    }
 }
 
 /// Owns one Filament renderer, its lifecycle observer, and the render-state bridge for a single
@@ -74,6 +82,10 @@ private final class FilamentAvatarRenderSession {
         lifecycle.viewDidDisappear()
         avatarRenderBridge.disconnect()
         lifecycle.teardown()
+    }
+
+    func captureAvatarImage(_ onComplete: @escaping (UIImage?) -> Void) {
+        renderer.captureAvatarImage(onComplete)
     }
 }
 

@@ -104,6 +104,10 @@ NS_SWIFT_UI_ACTOR
                         blue:(float)blue
                        alpha:(float)alpha NS_SWIFT_NAME(setClearColor(red:green:blue:alpha:));
 
+/// Reads the rendered avatar with its alpha channel. The completion runs on the main queue.
+- (void)captureAvatarImageWithCompletion:(void (^)(UIImage * _Nullable image))completion
+    NS_SWIFT_NAME(captureAvatarImage(completion:));
+
 /// Loads VRM/GLB bytes into the Filament scene, replacing any previously loaded avatar.
 /// `humanoidBones` drives head and body pose; pass an empty array to render without rigging.
 - (BOOL)loadAvatarWithData:(NSData *)data
