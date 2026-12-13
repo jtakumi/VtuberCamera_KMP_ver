@@ -24,6 +24,8 @@
 #include <filament/View.h>
 #include <filament/Viewport.h>
 
+#include <backend/PixelBufferDescriptor.h>
+
 #include <gltfio/AssetLoader.h>
 #include <gltfio/Animator.h>
 #include <gltfio/FilamentAsset.h>
@@ -428,6 +430,28 @@ struct ExpressionBinding {
     std::vector<MorphBind> morphBinds;
 };
 
+struct AvatarReadbackRequest {
+    void (^completion)(UIImage * _Nullable);
+    uint32_t width;
+    uint32_t height;
+};
+
+static UIImage * _Nullable VTCImageFromAvatarPixels(NSData *pixels, uint32_t width, uint32_t height) {
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);
+    if (provider == nullptr) return nil;
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    const auto bitmapInfo = static_cast<CGBitmapInfo>(
+        static_cast<uint32_t>(kCGBitmapByteOrder32Big) |
+        static_cast<uint32_t>(kCGImageAlphaPremultipliedLast));
+    CGImageRef image = CGImageCreate(width, height, 8, 32, width * 4, colorSpace, bitmapInfo,
+                                    provider, nullptr, true, kCGRenderingIntentDefault);
+    UIImage *result = image == nullptr ? nil : [UIImage imageWithCGImage:image];
+    if (image != nullptr) CGImageRelease(image);
+    CGColorSpaceRelease(colorSpace);
+    CGDataProviderRelease(provider);
+    return result;
+}
+
 /// Owns the Filament engine and everything drawn into the avatar overlay.
 class AvatarScene {
 public:
@@ -572,17 +596,46 @@ public:
         updateCamera();
     }
 
-    void draw() {
+    // Returns false when the frame was unavailable, so a pending photo readback can be retried.
+    bool draw(void (^ _Nullable capture)(UIImage * _Nullable)) {
         if (mWidth == 0 || mHeight == 0) {
-            return;
+            return false;
         }
         if (!ensureSwapChain()) {
-            return;
+            return false;
         }
         if (mRenderer->beginFrame(mSwapChain)) {
             mRenderer->render(mView);
+            if (capture != nil) {
+                const size_t byteCount = static_cast<size_t>(mWidth) * mHeight * 4;
+                void *pixels = malloc(byteCount);
+                if (pixels == nullptr) {
+                    capture(nil);
+                } else {
+                    auto *request = new AvatarReadbackRequest{[capture copy], mWidth, mHeight};
+                    mRenderer->readPixels(0, 0, mWidth, mHeight,
+                        backend::PixelBufferDescriptor(
+                            pixels, byteCount, backend::PixelDataFormat::RGBA,
+                            backend::PixelDataType::UBYTE, 1,
+                            0, 0, 0,
+                            [](void *buffer, size_t size, void *user) {
+                                auto *request = static_cast<AvatarReadbackRequest *>(user);
+                                NSData *data = [NSData dataWithBytes:buffer length:size];
+                                auto completion = request->completion;
+                                const uint32_t width = request->width;
+                                const uint32_t height = request->height;
+                                free(buffer);
+                                delete request;
+                                dispatch_async(dispatch_get_main_queue(), ^{
+                                    completion(VTCImageFromAvatarPixels(data, width, height));
+                                });
+                            }, request));
+                }
+            }
             mRenderer->endFrame();
+            return true;
         }
+        return false;
     }
 
     void setClearColor(float red, float green, float blue, float alpha) {
@@ -1026,6 +1079,7 @@ private:
 @implementation VTCFilamentRendererBridge {
 #if VTC_FILAMENT_HEADERS_AVAILABLE
     AvatarScene *_scene;
+    void (^_pendingAvatarCapture)(UIImage * _Nullable);
 #endif
 }
 
@@ -1047,6 +1101,10 @@ private:
 
 - (void)dealloc {
 #if VTC_FILAMENT_HEADERS_AVAILABLE
+    if (_pendingAvatarCapture != nil) {
+        _pendingAvatarCapture(nil);
+        _pendingAvatarCapture = nil;
+    }
     delete _scene;
     _scene = nullptr;
 #endif
@@ -1077,6 +1135,20 @@ private:
         _scene->setClearColor(red, green, blue, alpha);
     }
 #endif
+}
+
+- (void)captureAvatarImageWithCompletion:(void (^)(UIImage * _Nullable))completion {
+#if VTC_FILAMENT_HEADERS_AVAILABLE
+    if (_scene != nullptr && _scene->hasAvatar()) {
+        if (_pendingAvatarCapture != nil) {
+            _pendingAvatarCapture(nil);
+        }
+        _pendingAvatarCapture = [completion copy];
+        [self drawIfNeeded];
+        return;
+    }
+#endif
+    completion(nil);
 }
 
 - (BOOL)loadAvatarWithData:(NSData *)data
@@ -1234,7 +1306,9 @@ private:
 - (void)drawIfNeeded {
 #if VTC_FILAMENT_HEADERS_AVAILABLE
     if (_scene != nullptr) {
-        _scene->draw();
+        if (_scene->draw(_pendingAvatarCapture)) {
+            _pendingAvatarCapture = nil;
+        }
     }
 #endif
 }
