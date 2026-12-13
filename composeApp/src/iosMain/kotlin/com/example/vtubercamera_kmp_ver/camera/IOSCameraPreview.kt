@@ -109,6 +109,8 @@ import vtubercamera_kmp_ver.composeapp.generated.resources.file_picker_open_fail
 import vtubercamera_kmp_ver.composeapp.generated.resources.file_picker_read_failed
 import vtubercamera_kmp_ver.composeapp.generated.resources.vrm_error_read_failed
 
+private typealias IOSPhotoComposer = (UIImage, (UIImage?) -> Unit) -> Unit
+
 @Composable
 // カメラ権限の現在状態を監視し、権限要求処理を組み立てたコントローラーを保持する。
 actual fun rememberCameraPermissionController(): CameraPermissionController {
@@ -217,6 +219,32 @@ actual fun CameraPreviewHost(
     val currentOnFaceTrackingFrameChanged = rememberUpdatedState(onFaceTrackingFrameChanged)
     // 背景画像は native view の内側で描く。画像の読み込みは画像が変わったときだけ行う。
     val backgroundUiImage = remember(backgroundImage.image) { backgroundImage.image?.let(::loadStoredUiImage) }
+    val photoComposer = rememberUpdatedState<IOSPhotoComposer>(
+        newValue = { photo, onComposed ->
+            val hostView = IOSAvatarRenderHost.activeHostView
+            if (backgroundUiImage != null && hostView != null) {
+                // UIKit flattens the transparent Metal layer against black. Read its RGBA pixels instead.
+                IOSAvatarRenderHost.captureAvatarImage(hostView) { avatarImage ->
+                    onComposed(avatarImage?.let {
+                        photo.compositedWithBackgroundAndOverlay(
+                            backgroundColor = backgroundMode.overlayColor,
+                            backgroundImage = backgroundUiImage,
+                            backgroundImageCrop = backgroundImage.crop,
+                            overlayView = null,
+                            overlayImage = it,
+                        )
+                    })
+                }
+            } else {
+                onComposed(photo.compositedWithBackgroundAndOverlay(
+                    backgroundColor = backgroundMode.overlayColor,
+                    backgroundImage = backgroundUiImage,
+                    backgroundImageCrop = backgroundImage.crop,
+                    overlayView = hostView,
+                ))
+            }
+        },
+    )
 
     UIKitView(
         modifier = modifier.fillMaxSize(),
@@ -268,9 +296,13 @@ actual fun CameraPreviewHost(
                     )
                     (cameraRepository as? IOSCameraRepository)?.onPlatformPhotoCapturerReady(
                         if (usesFaceTracking) {
-                            faceTrackingSessionManager.photoCapturer()
+                            faceTrackingSessionManager.photoCapturer { photo, onComposed ->
+                                photoComposer.value(photo, onComposed)
+                            }
                         } else {
-                            sessionManager.photoCapturer()
+                            sessionManager.photoCapturer { photo, onComposed ->
+                                photoComposer.value(photo, onComposed)
+                            }
                         },
                     )
                     cameraRepository.onPlatformPreviewStarted(resolvedLens)
@@ -291,7 +323,9 @@ actual fun CameraPreviewHost(
                 if (!isDisposed) {
                     (cameraRepository as? IOSCameraRepository)?.onPlatformCameraControlReady(null)
                     (cameraRepository as? IOSCameraRepository)?.onPlatformPhotoCapturerReady(
-                        faceTrackingSessionManager.photoCapturer(),
+                        faceTrackingSessionManager.photoCapturer { photo, onComposed ->
+                            photoComposer.value(photo, onComposed)
+                        },
                     )
                     faceTrackingSessionManager.startPreview(
                         onFaceTrackingFrameChanged = { frame ->
@@ -697,9 +731,10 @@ private class IOSCameraSessionManager {
         return currentCameraControl
     }
 
-    fun photoCapturer(): IOSPhotoCapturer {
+    fun photoCapturer(composePhoto: IOSPhotoComposer): IOSPhotoCapturer {
         return AVCapturePhotoOutputCapturer(
             photoOutput = photoOutput,
+            composePhoto = composePhoto,
             captureRotationAngle = { rotationController?.captureRotationAngle() },
             dispatchToSessionQueue = { capture ->
                 dispatch_async(sessionQueue) {
@@ -716,12 +751,13 @@ private class IOSCameraSessionManager {
 
 private class AVCapturePhotoOutputCapturer(
     private val photoOutput: AVCapturePhotoOutput,
+    private val composePhoto: IOSPhotoComposer,
     private val captureRotationAngle: () -> Double?,
     private val dispatchToSessionQueue: ((() -> Unit) -> Unit),
     private val isVideoConnectionReady: () -> Boolean,
 ) : IOSPhotoCapturer {
     override fun capturePhoto(onComplete: (uri: String?, error: Throwable?) -> Unit) {
-        val delegate = IOSPhotoCaptureDelegate { uri, error ->
+        val delegate = IOSPhotoCaptureDelegate(composePhoto) { uri, error ->
             retainedPhotoDelegates.removeAll { it.didComplete }
             onComplete(uri, error)
         }
@@ -756,6 +792,7 @@ private class AVCapturePhotoOutputCapturer(
 }
 
 private class IOSPhotoCaptureDelegate(
+    private val composePhoto: IOSPhotoComposer,
     private val onComplete: (uri: String?, error: Throwable?) -> Unit,
 ) : NSObject(), AVCapturePhotoCaptureDelegateProtocol {
     var didComplete: Boolean = false
@@ -777,11 +814,20 @@ private class IOSPhotoCaptureDelegate(
             return
         }
 
-        // 一時ファイルを介さず、撮影データをそのまま Photos へ追加する。結果は main queue へ戻して通知される。
-        saveToPhotoLibrary(
-            createAsset = { createPhotoAsset(imageData) },
-            onComplete = onComplete,
-        )
+        // UIKit の背景とアバターは AVCapturePhotoOutput に含まれないため、main queue で合成する。
+        dispatch_async(dispatch_get_main_queue()) {
+            composePhoto(UIImage(data = imageData)) { photo ->
+                val compositedData = photo?.let { UIImageJPEGRepresentation(it, 0.95) }
+                if (compositedData == null) {
+                    onComplete(null, IllegalStateException("Captured photo could not be composited"))
+                } else {
+                    saveToPhotoLibrary(
+                        createAsset = { createPhotoAsset(compositedData) },
+                        onComplete = onComplete,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -874,20 +920,21 @@ private class IOSFaceTrackingSessionManager {
         previewView.session.pause()
     }
 
-    // AVCapturePhotoOutput は ARKit セッションと併用できないため、ARSCNView の表示中フレームに
-    // avatar layer を重ねた画像を JPEG 化し、通常撮影と同じ経路で Photos へ保存する。
-    fun photoCapturer(): IOSPhotoCapturer {
+    // AVCapturePhotoOutput は ARKit セッションと併用できないため、ARSCNView の snapshot を
+    // 背景とアバターの合成サイズとして使い、通常撮影と同じ経路で Photos へ保存する。
+    fun photoCapturer(composePhoto: IOSPhotoComposer): IOSPhotoCapturer {
         return IOSPhotoCapturer { onComplete ->
             dispatch_async(dispatch_get_main_queue()) {
-                val photo = previewView.snapshot().compositedWithOverlay(IOSAvatarRenderHost.activeHostView)
-                val imageData = UIImageJPEGRepresentation(photo, 0.95)
-                if (imageData == null) {
-                    onComplete(null, IllegalStateException("Face tracking snapshot data is unavailable"))
-                } else {
-                    saveToPhotoLibrary(
-                        createAsset = { createPhotoAsset(imageData) },
-                        onComplete = onComplete,
-                    )
+                composePhoto(previewView.snapshot()) { photo ->
+                    val imageData = photo?.let { UIImageJPEGRepresentation(it, 0.95) }
+                    if (imageData == null) {
+                        onComplete(null, IllegalStateException("Face tracking photo could not be composited"))
+                    } else {
+                        saveToPhotoLibrary(
+                            createAsset = { createPhotoAsset(imageData) },
+                            onComplete = onComplete,
+                        )
+                    }
                 }
             }
         }
