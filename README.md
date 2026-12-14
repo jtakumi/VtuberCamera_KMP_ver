@@ -12,7 +12,6 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 
 - カメラ権限確認と権限リクエスト
 - CameraX によるリアルタイムプレビュー
-- 設定ダイアログ（BGM の選択・音量・録画連動再生、背景画像と映す範囲、雑音抑制）
 - ピンチ操作によるカメラズーム制御とズーム倍率表示
 - ピンチ操作によるアバター表示倍率調整（カメラズームとの切り替え式）
 - ドラッグ操作によるアバター表示位置の移動
@@ -24,32 +23,28 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 - CameraX `ImageCapture` による写真撮影と MediaStore（ギャラリー）への保存
 - 画面（カメラ映像とアバターの合成）の音声つき録画と MediaStore（ギャラリー）への保存
 - Compose Multiplatform ベースのカメラ画面
-- ライト / ダーク / システムテーマ切り替え
 
 ### iOS
 
 - Compose Multiplatform host + AVFoundation によるネイティブカメラプレビュー
 - TrueDepth 対応デバイスの前面カメラで ARKit face tracking
 - カメラ権限確認と権限リクエスト
-- 設定ダイアログ（BGM の選択・音量・録画連動再生、背景画像と映す範囲、雑音抑制）
+- フロント / バックカメラ切り替え
 - ピンチ操作によるカメラズーム制御とズーム倍率表示
 - `UIDocumentPickerViewController` による VRM / GLB ファイル選択
-- Filament renderer host view を Compose のアバターレイヤーへ提供（`IOSAvatarRenderHost`）
 - avatar render state を Filament ブリッジへ伝達
 - ピンチ操作によるアバター表示倍率を native renderer bridge へ伝達
 - ドラッグ操作によるアバター表示位置を native renderer bridge へ伝達
 - `AVCapturePhotoOutput` による写真撮影と Photos（ギャラリー）への保存
 - ReplayKit による画面（カメラ映像とアバターの合成）の音声つき録画と Photos（ギャラリー）への保存
-- ライト / ダーク / システムテーマ切り替え
 
 ### 共有コードで扱っているもの
 
 - Compose Multiplatform のアプリ入口
 - カメラ画面の基本 UI
 - `CameraViewModel` による画面状態管理（権限・プレビュー・ズーム・アバター状態）
-- レンズ向き状態 (`Back` / `Front`) と、設定 (`CameraSettings`) の保持・永続化
+- レンズ向き状態 (`Back` / `Front`)
 - ズーム状態 (`CameraZoomUiState`) と zoom ratio の更新
-- アバター表示倍率 (`AvatarScaleUiState`) とピンチ操作対象 (`PinchGestureTarget`) の管理
 - アバター表示位置 (`AvatarPositionUiState`) のドラッグ操作による管理
 - face tracking の共有表示モデルと avatar 反映 state
 - VRM / GLB バイナリのパースと選択済み avatar metadata 抽出
@@ -58,7 +53,6 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 - Android で face tracking 結果を avatar renderer の head pose / expression morph に反映する end-to-end 統合
 - iOS で ARKit face tracking 結果を共有 render state と native bridge へ伝達する統合
 - 写真 / 動画の撮影モード切り替え (`CameraCaptureMode`) と録画状態 (`VideoRecordingState`) の管理
-- ライト / ダーク / システムテーマ設定の永続化
 - 権限文言のリソース管理
 
 ### まだ未実装の主な機能
@@ -119,20 +113,6 @@ Windows:
 ```powershell
 .\gradlew.bat :composeApp:assembleDebug
 ```
-
-### Android リリースビルド（Google Play）
-
-Google Play Console へアップロードする場合は、署名済み Android App Bundle（AAB）を作成します。Release variant は常に利用できますが、アップロード可能な成果物にするには、初回リリース時に作成した upload key を使って署名してください。debug keystore は使用しません。ローカルではルートの `release-signing.properties` に署名設定を保存できます。このファイルと指定した keystore は Git 管理対象外です。Mac でビルドするときは両方を安全にコピーしてください。CI では同じ値を Secret または環境変数に設定します。
-
-```shell
-export RELEASE_STORE_FILE=/secure/path/vtubercamera-upload-key.p12
-export RELEASE_STORE_PASSWORD='keystore のパスワード'
-export RELEASE_KEY_ALIAS='vtubercamera-upload'
-export RELEASE_KEY_PASSWORD='鍵のパスワード'
-./gradlew :composeApp:bundleRelease
-```
-
-生成物は `composeApp/build/outputs/bundle/release/composeApp-release.aab` です。keystore と `release-signing.properties` は安全な場所にバックアップし、すべてのリリースで同じ upload key を使用してください。ローカルで署名情報を設定せずにビルドした場合も release variant は作成されますが、成果物は未署名のため Play Console にはアップロードできません。
 
 ### README 同期チェック
 
