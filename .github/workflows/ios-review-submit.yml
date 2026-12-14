@@ -1,0 +1,70 @@
+name: iOS Review Submission
+
+# 手動実行専用。アップロード済み（TestFlight 処理済み）のビルドを指定して、App Store の審査に提出する。
+# 既定は事前確認のみで、App Store Connect へ書き込みません。
+# 認証情報は Environment「app-store-connect」の Secrets に登録します（README 参照）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 審査に提出する公開バージョン（例 1.0）。App Store Connect に作成済みであること
+        required: true
+        type: string
+      build_number:
+        description: アップロード済みのビルド番号（例 13）。最新版の自動選択はしません
+        required: true
+        type: string
+      mode:
+        description: dry-run = 事前確認のみ（既定） / submit = 審査へ提出
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - submit
+        default: dry-run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-review-submission
+  cancel-in-progress: false
+
+jobs:
+  review-submission:
+    name: ${{ inputs.mode }} / iOS ${{ inputs.version }} (${{ inputs.build_number }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: app-store-connect
+    steps:
+      # 実提出は main のコードでのみ行う（任意ブランチのスクリプトに Secrets を渡さない）。
+      - name: Require main branch for submission
+        if: inputs.mode == 'submit' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::実提出は main ブランチからのみ実行できます（現在: ${GITHUB_REF_NAME}）。dry-run は任意のブランチで実行できます"
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: python -m pip install -r scripts/requirements-store-review.txt
+
+      - name: Check or submit for App Store review
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          BUNDLE_ID: io.github.jtakumi.vtubercamera
+          APP_VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          python scripts/submit_app_store_review.py \
+            --bundle-id "$BUNDLE_ID" \
+            --version "$APP_VERSION" \
+            --build-number "$BUILD_NUMBER" \
+            --mode "$MODE"
