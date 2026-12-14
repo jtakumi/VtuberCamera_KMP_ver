@@ -1,0 +1,2 @@
+# ストア審査提出スクリプト（scripts/submit_*.py）用。JWT 署名にのみ使用する。
+cryptography==50.0.1
