@@ -43,5 +43,6 @@ Android / iOS 向けの VTuber camera アプリを Kotlin Multiplatform で開�
 
 - コードの振る舞いを変える PR では、その振る舞いに言及している指示ファイル・スキルも更新が要るか確認する。
 - 機能の有無の列挙は指示ファイルに書かない。書く必要があるときは README の自動生成ブロック（`scripts/update_readme.py`）に任せる。
-- ツール別に複製されたスキル（`.claude/skills`・`.codex/skills`・`.github/skills`）は、片方だけ直さない。`python3 scripts/check_instruction_freshness.py` で食い違いを確認する。
+- 複数ツールで使うスキルの実体は `.github/skills/<name>` に 1 つだけ置く。`.claude/skills` と `.codex/skills` には `../../.github/skills/<name>` への相対 symlink を置き、コピーしない。Claude 専用のスキルは `.claude/skills` に直接置いてよい。
+- 配置規則の違反（複製された実体、壊れた symlink）は `python3 scripts/check_instruction_freshness.py` で確認する。
 - 指示ファイルを見直すときは `instruction-audit` スキルを使う。AI の成果物をレビューするときは `evidence-review` スキルを使う。
