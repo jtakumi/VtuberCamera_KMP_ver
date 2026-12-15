@@ -3,7 +3,8 @@
 
 確認するのは「機械的に判定できる」ものだけである。
   1. 指示ファイルがバッククォートで参照しているパスが、実在するか。
-  2. 同名スキルが .claude / .codex / .github に複製されているとき、内容が一致しているか。
+  2. スキルの配置規則を守っているか。実体は `.github/skills` に 1 つだけ置き、
+     `.claude/skills` と `.codex/skills` には相対 symlink だけを置く（ツール専用スキルは例外）。
 
 機能の有無のような意味的な主張（「写真撮影は未実装」など）は判定できない。
 それは `instruction-audit` スキルで人と AI が実コードと突き合わせて確認する。
@@ -28,8 +29,9 @@ INSTRUCTION_FILES = [
 ]
 INSTRUCTION_GLOBS = [".github/instructions/*.md"]
 
-# 複製スキルの食い違いを調べる場所。
-SKILL_ROOTS = [".claude/skills", ".codex/skills", ".github/skills"]
+# スキルの実体を置く場所と、各ツールが読む場所（ここには symlink を置く）。
+CANONICAL_SKILLS = ".github/skills"
+TOOL_SKILL_ROOTS = [".claude/skills", ".codex/skills"]
 
 _BACKTICK = re.compile(r"`([^`\n]+)`")
 _PATH_EXTENSIONS = (".kt", ".kts", ".md", ".toml", ".py", ".yml", ".yaml", ".swift", ".json", ".plist", ".xml")
@@ -64,19 +66,27 @@ def check_referenced_paths(files: list[Path]) -> list[str]:
     return warnings
 
 
-def check_duplicated_skills() -> list[str]:
-    """同名スキルの SKILL.md が複数の場所にあり、内容が異なるものを警告として返す。"""
-    by_name: dict[str, dict[str, str]] = {}
-    for root in SKILL_ROOTS:
+def check_skill_layout() -> list[str]:
+    """スキルの配置規則に反するものを警告として返す。
+
+    - ツール別ディレクトリの symlink が、壊れている、または正本ディレクトリの外を指している。
+    - ツール別ディレクトリに、正本と同名の実体ディレクトリ（複製）がある。
+    """
+    canonical = REPO_ROOT / CANONICAL_SKILLS
+    warnings: list[str] = []
+    for root in TOOL_SKILL_ROOTS:
         base = REPO_ROOT / root
         if not base.is_dir():
             continue
-        for skill_md in sorted(base.glob("*/SKILL.md")):
-            by_name.setdefault(skill_md.parent.name, {})[root] = skill_md.read_text(encoding="utf-8")
-    warnings: list[str] = []
-    for name, copies in sorted(by_name.items()):
-        if len(copies) > 1 and len(set(copies.values())) > 1:
-            warnings.append(f"スキル `{name}` の複製が食い違っている: {', '.join(sorted(copies))}")
+        for entry in sorted(base.iterdir()):
+            rel = entry.relative_to(REPO_ROOT)
+            if entry.is_symlink():
+                if not entry.exists():
+                    warnings.append(f"{rel}: symlink が壊れている")
+                elif canonical.resolve() not in entry.resolve().parents:
+                    warnings.append(f"{rel}: symlink が {CANONICAL_SKILLS} の外を指している")
+            elif entry.is_dir() and (canonical / entry.name).exists():
+                warnings.append(f"{rel}: {CANONICAL_SKILLS}/{entry.name} の複製（実体）。symlink にすること")
     return warnings
 
 
@@ -87,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     files = collect_instruction_files()
-    warnings = check_referenced_paths(files) + check_duplicated_skills()
+    warnings = check_referenced_paths(files) + check_skill_layout()
 
     print(f"確認した指示ファイル: {len(files)} 件")
     if not warnings:
