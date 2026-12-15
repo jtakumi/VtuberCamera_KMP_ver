@@ -31,7 +31,7 @@ disable-model-invocation: true
   - `CLAUDE.md`、`.codex/AGENTS.md`、`.github/copilot-instructions.md`、`.github/instructions/*`
   - `.claude/skills/*`、`.codex/skills/*`、`.github/skills/*`、`.claude/commands/*`、`.github/agents/*`、`.github/prompts/*`
   - 現在地を主張している `docs/` と `README.md`
-- 機械チェックを先に回す: `python3 scripts/check_instruction_freshness.py`（存在しない参照パス、複製スキルの食い違いを検出する）。
+- 機械チェックを先に回す: `python3 scripts/check_instruction_freshness.py`（存在しない参照パス、スキルの配置規則違反を検出する）。
 
 ### 2. 主張を抜き出して実コードで裏取りする
 
@@ -78,7 +78,7 @@ disable-model-invocation: true
 4. **機械化候補（C）**: 規則、実装案、載せる場所。
 5. **残す規則（D）**: 行と、残す理由。
 6. **確認不能**: 人に確認が要る点。
-7. **ツール別複製の食い違い**: どれを正とするかの提案。
+7. **スキルの配置規則違反**: 複製された実体や壊れた symlink と、直し方（実体は `.github/skills`、他は symlink）。
 
 変更を行うときは、ユーザーの同意を得てから、`per-file-commit` スキルに従ってファイルごとにコミットする。
 
