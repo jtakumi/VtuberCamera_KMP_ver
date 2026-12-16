@@ -5,6 +5,7 @@ import android.media.Image
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import com.example.vtubercamera_kmp_ver.camera.facetracking.FaceFrameSmoother
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceContour
@@ -192,7 +193,7 @@ internal fun AndroidDetectedFace.toNormalizedFrame(
         mouthSmile = rawSmile,
     )
 
-    return smoothFrame(previousFrame = previousFrame, currentFrame = currentFrame)
+    return FaceFrameSmoother.smooth(previousFrame = previousFrame, currentFrame = currentFrame)
 }
 
 /**
@@ -294,42 +295,4 @@ private fun Face.contourCenterY(contourType: Int): Float? {
     if (points.isEmpty()) return null
 
     return points.map(PointF::y).average().toFloat()
-}
-
-private fun smoothFrame(
-    previousFrame: NormalizedFaceFrame?,
-    currentFrame: NormalizedFaceFrame,
-): NormalizedFaceFrame {
-    if (previousFrame == null) {
-        return currentFrame
-    }
-
-    return currentFrame.copy(
-        headYawDegrees = lerp(previousFrame.headYawDegrees, currentFrame.headYawDegrees, 0.45f),
-        headPitchDegrees = lerp(previousFrame.headPitchDegrees, currentFrame.headPitchDegrees, 0.45f),
-        headRollDegrees = lerp(previousFrame.headRollDegrees, currentFrame.headRollDegrees, 0.4f),
-        leftEyeBlink = smoothBlink(previousFrame.leftEyeBlink, currentFrame.leftEyeBlink),
-        rightEyeBlink = smoothBlink(previousFrame.rightEyeBlink, currentFrame.rightEyeBlink),
-        jawOpen = smoothJaw(previousFrame.jawOpen, currentFrame.jawOpen),
-        mouthSmile = lerp(previousFrame.mouthSmile, currentFrame.mouthSmile, 0.35f),
-    )
-}
-
-private fun smoothBlink(previous: Float, current: Float): Float {
-    val snapped = when {
-        current >= 0.68f -> 1f
-        current <= 0.32f -> 0f
-        else -> current
-    }
-    val alpha = if (snapped > previous) 0.55f else 0.28f
-    return lerp(previous, snapped, alpha).coerceIn(0f, 1f)
-}
-
-private fun smoothJaw(previous: Float, current: Float): Float {
-    val alpha = if (current > previous) 0.58f else 0.24f
-    return lerp(previous, current, alpha).coerceIn(0f, 1f)
-}
-
-private fun lerp(start: Float, end: Float, alpha: Float): Float {
-    return start + (end - start) * alpha
 }
