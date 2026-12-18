@@ -4,13 +4,11 @@ import com.example.vtubercamera_kmp_ver.avatar.state.AvatarTrackingStatus
 import com.example.vtubercamera_kmp_ver.camera.NormalizedFaceFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
 
 class FaceTrackingPresenterTest {
 
     @Test
-    fun onFaceTrackingFrameChanged_withFrame_storesRawFrameAndMarksTracking() {
+    fun onFaceTrackingFrameChanged_withFrame_marksAvatarTracking() {
         val presenter = FaceTrackingPresenter()
         val frame = NormalizedFaceFrame(
             timestampMillis = 100L,
@@ -26,12 +24,13 @@ class FaceTrackingPresenterTest {
 
         presenter.onFaceTrackingFrameChanged(frame)
 
-        assertEquals(frame, presenter.state.value.faceTracking.frame)
-        assertEquals(true, presenter.state.value.faceTracking.isTracking)
+        val avatarRender = presenter.state.value.avatarRender
+        assertEquals(AvatarTrackingStatus.Tracking, avatarRender.trackingStatus)
+        assertEquals(100L, avatarRender.sourceTimestampMillis)
     }
 
     @Test
-    fun onFaceTrackingFrameChanged_withNullFrame_clearsDisplayAndMarksNotTracking() {
+    fun onFaceTrackingFrameChanged_withNullFrame_marksAvatarNotTracked() {
         val presenter = FaceTrackingPresenter()
         presenter.onFaceTrackingFrameChanged(
             NormalizedFaceFrame(
@@ -49,8 +48,6 @@ class FaceTrackingPresenterTest {
 
         presenter.onFaceTrackingFrameChanged(null)
 
-        assertFalse(presenter.state.value.faceTracking.isTracking)
-        assertNull(presenter.state.value.faceTracking.frame)
         assertEquals(
             AvatarTrackingStatus.NotTracked,
             presenter.state.value.avatarRender.trackingStatus,
