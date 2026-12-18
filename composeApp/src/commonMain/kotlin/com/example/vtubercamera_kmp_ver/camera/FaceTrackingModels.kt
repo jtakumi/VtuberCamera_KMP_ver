@@ -18,9 +18,3 @@ data class NormalizedFaceFrame(
     val jawOpen: Float,
     val mouthSmile: Float,
 )
-
-@Immutable
-data class FaceTrackingUiState(
-    val isTracking: Boolean = false,
-    val frame: NormalizedFaceFrame? = null,
-)

@@ -321,18 +321,18 @@ def run_checks(active_exceptions: set[str]) -> list[Finding]:
     findings.append(
         make_finding(
             check_id="android_face_tracking",
-            title="Android face tracking is backed by ML Kit analyzer and shared UI state",
+            title="Android face tracking is backed by ML Kit analyzer and shared state",
             category="Code ahead of spec",
             ok=(
                 "mlkit.face.detection" in build_gradle
                 and path_exists("composeApp/src/androidMain/kotlin/com/example/vtubercamera_kmp_ver/camera/AndroidFaceTrackingAnalyzer.kt")
                 and "onFaceTrackingFrameChanged" in camera_module
-                and "FaceTrackingUiState" in camera_module
+                and "FaceTrackingPresenter" in camera_module
             ),
             ok_evidence=(
                 "composeApp/build.gradle.kts has ML Kit Face Detection.",
                 "AndroidFaceTrackingAnalyzer.kt exists.",
-                "CameraViewModel.kt maps frames into FaceTrackingUiState.",
+                "CameraViewModel.kt passes frames through FaceTrackingPresenter.",
             ),
             problem_evidence=("Android face tracking docs are not backed by analyzer, dependency, and shared state evidence.",),
             recommendation="Confirm ML Kit analyzer and shared state before documenting Android face tracking as implemented.",

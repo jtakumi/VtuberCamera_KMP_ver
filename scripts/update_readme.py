@@ -169,8 +169,8 @@ def render_generated_block() -> str:
         )
     if "onAvatarDragged" in camera_view_model:
         shared_items.append("アバター表示位置 (`AvatarPositionUiState`) のドラッグ操作による管理")
-    if all_in(camera_module, ("FaceTrackingUiState", "FaceToAvatarMapper")):
-        shared_items.append("face tracking の共有表示モデルと avatar 反映 state")
+    if all_in(camera_module, ("FaceTrackingPresenter", "FaceToAvatarMapper")):
+        shared_items.append("face tracking の共有モデルと avatar 反映 state")
     if all_in(vrm_avatar_parser, ("supportedExtensions", "vrm", "glb")):
         shared_items.append("VRM / GLB バイナリのパースと選択済み avatar metadata 抽出")
     if all_in(vrm_runtime_descriptor, ("VrmRuntimeAssetDescriptor", "humanoidBones", "expressions")):

@@ -173,7 +173,7 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 
 - Android は ML Kit Face Detection によりカメラフレームを解析する (`AndroidFaceTrackingAnalyzer`)。
 - iOS は TrueDepth 対応デバイスの前面カメラで ARKit face tracking を行う。
-- 解析結果はプラットフォーム非依存の正規化モデル `NormalizedFaceFrame` に変換し、共有 state (`FaceTrackingUiState`) へ反映する。
+- 解析結果はプラットフォーム非依存の正規化モデル `NormalizedFaceFrame` に変換し、`FaceTrackingPresenter` へ渡す。
 
 ### FR-09 Face tracking → アバター状態マッピング
 
@@ -182,7 +182,7 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 | 対象 | 共通 / A / I |
 | 概要 | face tracking 結果をアバターの表情・ボーン状態へ変換する |
 
-- `FaceTrackingPresenter` が `NormalizedFaceFrame` を `FaceToAvatarMapper` へ渡し、UI 表示用 `FaceTrackingUiState` とレンダラー用 `AvatarRenderState` を同時に更新する。
+- `FaceTrackingPresenter` が `NormalizedFaceFrame` を `FaceToAvatarMapper` へ渡し、レンダラー用 `AvatarRenderState` を更新する。
 - `AvatarMotionSmoother` により動きを平滑化する。
 - 顔未検出または tracking confidence 低下時は `AvatarRenderState` を `NotTracked` / `Lost` へ遷移させ、前回姿勢から neutral へ平滑に復帰させる。
 
