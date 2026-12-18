@@ -18,10 +18,8 @@ data class CameraUiState(
     val permission: CameraPermissionUiState = CameraPermissionUiState(),
     val zoom: CameraZoomUiState = CameraZoomUiState(),
     val photoCapture: PhotoCaptureState = PhotoCaptureState.Idle,
-    val photoDeletion: PhotoDeletionState = PhotoDeletionState.Idle,
     val captureMode: CameraCaptureModeUiState = CameraCaptureModeUiState(),
     val videoRecording: VideoRecordingState = VideoRecordingState.Idle,
-    val capturedPhotoUri: String? = null,
     val avatarRender: AvatarRenderState = AvatarRenderState.Neutral,
     val avatarSelection: AvatarSelectionUiState = AvatarSelectionUiState(),
     val avatarScale: AvatarScaleUiState = AvatarScaleUiState(),
@@ -45,13 +43,6 @@ data class CameraUiState(
     // 録画の開始から保存完了まで。この間は操作 UI を隠し、撮影モードの切り替えを受け付けない。
     val isVideoRecordingActive: Boolean
         get() = videoRecording.isInProgress
-
-    val isDeletingPhoto: Boolean
-        get() = photoDeletion == PhotoDeletionState.Deleting
-
-    // 削除可能な撮影画像があり、かつ削除処理中でないときだけ削除導線を出す。
-    val canDeletePhoto: Boolean
-        get() = capturedPhotoUri != null && !isDeletingPhoto
 }
 
 internal const val DEFAULT_CAMERA_ZOOM_SCALE = 1f
