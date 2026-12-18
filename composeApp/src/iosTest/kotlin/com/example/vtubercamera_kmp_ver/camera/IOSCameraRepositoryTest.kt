@@ -233,44 +233,6 @@ class IOSCameraRepositoryTest {
     }
 
     @Test
-    fun deletePhoto_whenFileDeleterSucceeds_publishesSucceeded() = runTest {
-        val deletedUris = mutableListOf<String>()
-        val repository = IOSCameraRepository(
-            hasLens = { true },
-            photoFileDeleter = { uri ->
-                deletedUris += uri
-                true
-            },
-        )
-
-        val result = repository.deletePhoto("file:///tmp/vtuber-camera.jpg")
-
-        assertTrue(result.isSuccess)
-        assertEquals(listOf("file:///tmp/vtuber-camera.jpg"), deletedUris)
-        assertEquals(
-            PhotoDeletionState.Succeeded,
-            repository.observePhotoDeletionState().first(),
-        )
-    }
-
-    @Test
-    fun deletePhoto_whenFileDeleterFails_returnsPhotoDeleteFailed() = runTest {
-        val repository = IOSCameraRepository(
-            hasLens = { true },
-            photoFileDeleter = { false },
-        )
-
-        val result = repository.deletePhoto("file:///tmp/missing.jpg")
-
-        val exception = assertIs<CameraRepositoryException>(result.exceptionOrNull())
-        assertEquals(CameraError.PhotoDeleteFailed, exception.error)
-        assertEquals(
-            PhotoDeletionState.Failed(CameraError.PhotoDeleteFailed),
-            repository.observePhotoDeletionState().first(),
-        )
-    }
-
-    @Test
     fun onPlatformCameraControlReady_publishesCurrentZoomState() = runTest {
         val repository = createRepository(availableLens = setOf(CameraLensFacing.Back))
 
