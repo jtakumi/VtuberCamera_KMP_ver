@@ -22,7 +22,6 @@ data class CameraUiState(
     val captureMode: CameraCaptureModeUiState = CameraCaptureModeUiState(),
     val videoRecording: VideoRecordingState = VideoRecordingState.Idle,
     val capturedPhotoUri: String? = null,
-    val faceTracking: FaceTrackingUiState = FaceTrackingUiState(),
     val avatarRender: AvatarRenderState = AvatarRenderState.Neutral,
     val avatarSelection: AvatarSelectionUiState = AvatarSelectionUiState(),
     val avatarScale: AvatarScaleUiState = AvatarScaleUiState(),
@@ -32,15 +31,6 @@ data class CameraUiState(
     val uiVisibility: CameraUiVisibilityUiState = CameraUiVisibilityUiState(),
     val settings: CameraSettingsUiState = CameraSettingsUiState(),
 ) {
-    val isPermissionGranted: Boolean
-        get() = permission.permissionState == PermissionState.Granted
-
-    val isPermissionChecking: Boolean
-        get() = permission.permissionState == PermissionState.Unknown
-
-    val hasError: Boolean
-        get() = session.errorState != null || session.previewState is PreviewState.Error
-
     val avatarPreview: AvatarPreviewData?
         get() = avatarSelection.avatarSelection?.preview
 
