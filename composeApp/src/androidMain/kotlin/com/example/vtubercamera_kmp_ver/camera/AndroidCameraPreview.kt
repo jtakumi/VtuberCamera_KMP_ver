@@ -596,8 +596,6 @@ private fun createMockCameraRepositories(): CameraRepositories {
             override suspend fun startVideoRecording(audioOptions: VideoRecordingAudioOptions): Result<Unit> =
                 Result.success(Unit)
             override suspend fun stopVideoRecording(): Result<String?> = Result.success(null)
-            override fun observePhotoDeletionState(): Flow<PhotoDeletionState> = emptyFlow()
-            override suspend fun deletePhoto(uri: String): Result<Unit> = Result.success(Unit)
             override fun onPlatformPreviewStarted(lensFacing: CameraLensFacing) {}
             override fun onPlatformPreviewError(lensFacing: CameraLensFacing, error: CameraError) {}
             override fun observeZoomState(): Flow<CameraZoomUiState> = emptyFlow()
