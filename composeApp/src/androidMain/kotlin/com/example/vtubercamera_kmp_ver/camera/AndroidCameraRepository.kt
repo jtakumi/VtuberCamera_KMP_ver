@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.URI
 import kotlin.coroutines.resume
 
 internal fun Bitmap.withExifOrientation(file: File): Bitmap {
@@ -76,11 +75,8 @@ internal class AndroidCameraRepository(
     private val cameraAvailabilityProvider: suspend () -> CameraLensAvailability,
     private val previewState: MutableStateFlow<PreviewState> = MutableStateFlow(PreviewState.Preparing),
     private val photoCaptureState: MutableStateFlow<PhotoCaptureState> = MutableStateFlow(PhotoCaptureState.Idle),
-    private val photoDeletionState: MutableStateFlow<PhotoDeletionState> = MutableStateFlow(PhotoDeletionState.Idle),
     private val videoRecordingState: MutableStateFlow<VideoRecordingState> = MutableStateFlow(VideoRecordingState.Idle),
     private val zoomUiState: MutableStateFlow<CameraZoomUiState> = MutableStateFlow(CameraZoomUiState()),
-    // 既定では撮影で書き出したローカルファイルを削除する。テストや content:// 対応で差し替え可能にする。
-    private val photoFileDeleter: (String) -> Boolean = ::deletePhotoFile,
     // 合成前の写真を一時ファイルへ撮影し、合成後の画像は photoBitmapSaver で保存する。
     private val photoOutputFactory: () -> PhotoCaptureOutput = ::createTempFilePhotoOutput,
     private val photoBitmapSaver: (Bitmap) -> String? = ::savePhotoBitmapToTempFile,
@@ -279,22 +275,6 @@ internal class AndroidCameraRepository(
         pendingStopResult = null
     }
 
-    override fun observePhotoDeletionState(): Flow<PhotoDeletionState> = photoDeletionState
-
-    override suspend fun deletePhoto(uri: String): Result<Unit> {
-        photoDeletionState.value = PhotoDeletionState.Deleting
-        return withContext(Dispatchers.IO) {
-            val deleted = runCatching { photoFileDeleter(uri) }.getOrDefault(false)
-            if (deleted) {
-                photoDeletionState.value = PhotoDeletionState.Succeeded
-                Result.success(Unit)
-            } else {
-                photoDeletionState.value = PhotoDeletionState.Failed(CameraError.PhotoDeleteFailed)
-                Result.failure(CameraRepositoryException(CameraError.PhotoDeleteFailed))
-            }
-        }
-    }
-
     override fun onPlatformPreviewStarted(lensFacing: CameraLensFacing) {
         if (pendingLensFacing == null || pendingLensFacing == lensFacing) {
             pendingLensFacing = lensFacing
@@ -358,24 +338,6 @@ private val CAMERA_BACKGROUND_BLACK: Int = 0xFF000000.toInt()
 private val CAMERA_BACKGROUND_WHITE: Int = 0xFFFFFFFF.toInt()
 private val CAMERA_BACKGROUND_GREEN: Int = 0xFF00B140.toInt()
 private val CAMERA_BACKGROUND_BLUE: Int = 0xFF0047BB.toInt()
-
-// 撮影で書き出したローカルファイルを削除する。既に存在しない場合も削除成功として扱う。
-internal fun deletePhotoFile(uri: String): Boolean {
-    val file = uri.toPhotoFileOrNull() ?: return false
-    return !file.exists() || file.delete()
-}
-
-private fun String.toPhotoFileOrNull(): File? {
-    return try {
-        when {
-            startsWith("file:") -> File(URI(this))
-            startsWith("/") -> File(this)
-            else -> null
-        }
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-}
 
 internal class ProcessCameraProviderLensAvailability(
     private val cameraProvider: ProcessCameraProvider,
