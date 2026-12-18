@@ -2,6 +2,24 @@
 
 これまでに作成したSKILLの一覧と簡単な説明です。
 
+## 配置ルール
+
+- 複数ツールで使うスキルの実体は、このディレクトリ（`.github/skills/<name>`）に 1 つだけ置く。
+- `.claude/skills/<name>` と `.codex/skills/<name>` には、`../../.github/skills/<name>` への相対 symlink を置く。実体をコピーしない。
+- Claude 専用のスキルは `.claude/skills` に直接置いてよい。
+- 違反（複製された実体、壊れた symlink）は `python3 scripts/check_instruction_freshness.py` で確認する。
+
+## 追加・移動したスキル
+
+### branch-sync-and-cleanup
+Issue 着手前に main を同期し、PR マージ後にマージ済みローカルブランチを片付けるスキル。
+
+### per-file-commit
+変更を 1 ファイル 1 コミットで整理するスキル。必要な場合に限り、一緒に動かすべきファイルの例外を認める。
+
+### pr-description-template
+PR 説明を固定テンプレート（Summary / Changes / Test Plan / Related Issues）で書くためのスキル。
+
 ---
 
 ## VtuberCamera_KMP_ver / .github/skills

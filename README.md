@@ -175,6 +175,74 @@ xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug 
 - Android applicationId は `jtakumi.vtubercamera`、iOS bundle identifier は `io.github.jtakumi.vtubercamera` です。
 <!-- END AUTO-GENERATED README STATUS -->
 
+## ストア審査提出の自動化（手動実行）
+
+GitHub Actions の手動実行（`workflow_dispatch`）で、App Store / Google Play への審査提出を行います。iOS と Android は別々のワークフローで、既存の iOS CI / Android CI とビルド番号の自動加算には影響しません。
+
+| 対象 | ワークフロー | 指定するもの | 提出先 |
+| --- | --- | --- | --- |
+| iOS | [ios-review-submit.yml](./.github/workflows/ios-review-submit.yml) | 公開バージョン、ビルド番号 | App Store の審査 |
+| Android | [android-review-submit.yml](./.github/workflows/android-review-submit.yml) | versionCode、日本語リリースノート、トラック | Google Play の指定トラック |
+
+どちらも `mode` の既定は **`dry-run`（事前確認のみ）** です。`submit` を明示して選んだときだけ実際に提出します。`submit` は `main` ブランチからのみ実行できます（`dry-run` は任意のブランチで実行できます）。実行結果（成功・失敗、対象のバージョン・ビルド番号 / versionCode）は、ジョブのログと Actions の実行結果ページ（ジョブサマリー）に出力されます。
+
+### セットアップ
+
+認証情報は **GitHub Environments の Secrets** に登録します（リポジトリの Settings → Environments）。ワークフローは Secrets を提出スクリプトの実行ステップにだけ渡し、トークンはログ上でマスクされます。
+
+#### iOS（Environment: `app-store-connect`）
+
+App Store Connect の「ユーザとアクセス」→「統合」→「App Store Connect API」で API キーを作成します（ロールは審査提出が可能な `App Manager` 以上）。
+
+| 種類 | 名前 | 値 |
+| --- | --- | --- |
+| Secret | `ASC_KEY_ID` | キー ID |
+| Secret | `ASC_ISSUER_ID` | Issuer ID |
+| Secret | `ASC_PRIVATE_KEY` | ダウンロードした `.p8` ファイルの中身（`-----BEGIN PRIVATE KEY-----` から末尾まで） |
+
+#### Android（Environment: `google-play`）
+
+Google Cloud でサービスアカウントを作成して JSON キーを発行し、Play Console の「ユーザーと権限」でそのサービスアカウントを招待します（対象アプリへの、リリース管理の権限が必要です。本番トラックを使う場合は本番へのリリース権限も付与してください）。
+
+| 種類 | 名前 | 値 |
+| --- | --- | --- |
+| Secret | `PLAY_SERVICE_ACCOUNT_JSON` | サービスアカウントの JSON キーの中身 |
+| Variable | `PLAY_PRODUCTION_SUBMISSION_ENABLED` | 本番アクセスの承認後に `true` を設定（それまでは未設定のまま） |
+
+#### Environment の保護設定（推奨）
+
+- **Deployment branches** を `main` のみに制限すると、任意のブランチのコードに Secrets が渡りません。ワークフローの動作を `main` へのマージ前に確認したい間だけ、一時的にそのブランチを許可してください。
+- **Required reviewers** を設定すると、実行前に承認が必要になります（`dry-run` も承認待ちになります）。
+
+### iOS: 審査に提出する
+
+1. Xcode / CI でビルドを App Store Connect にアップロードし、処理（Processing）が終わるのを待ちます。
+2. App Store Connect で、提出するバージョンを**事前に作成**し、掲載情報・スクリーンショット・プライバシー情報を入力しておきます（スクリプトはバージョンを作成せず、これらを変更しません）。
+3. Actions の「iOS Review Submission」を実行します。まず `mode = dry-run` で `version`（例 `1.0`）と `build_number`（例 `13`）を指定して確認し、問題なければ `mode = submit` で同じ値を指定して実行します。
+
+`submit` では、指定したバージョンの「公開方法を手動」に設定し、指定したビルドを紐づけて審査に提出します。**審査に通過しても自動では公開されません。** App Store Connect で手動で公開してください。最新ビルドは自動選択せず、指定したビルドが無い（未処理・期限切れ含む）場合は失敗します。すでに審査中・処理中の提出がある場合は、何も変更せずに失敗します。
+
+### Android: 指定トラックに提出する
+
+1. 署名済み AAB（[Android リリースビルド](#android-リリースビルドgoogle-play)）を Play Console にアップロードします。このワークフローは AAB のアップロードは行わず、指定した `version_code` の AAB が登録済みであることを確認します。
+2. Actions の「Android Review Submission」を実行します。`track` の既定は `internal`（内部テスト）です。`alpha`（クローズドテスト）や `beta`（オープンテスト）も選べます。`release_notes_ja` は 500 文字以内で、改行は `\n` と入力します。まず `mode = dry-run` で確認し、問題なければ `submit` で実行します。
+3. `dry-run` では、編集（edit）を作成してリリース内容を検証し、commit せずに破棄します。
+
+トラックの更新は、そのトラックのリリースを置き換えます。そのため、段階的公開中・停止中のリリースや、別の下書きリリースがあるトラックには、上書きせずに失敗します。commit では `changesInReviewBehavior=ERROR_IF_IN_REVIEW` を常に指定するため、**審査中の変更がある場合はキャンセルせずに失敗します**（Play の API は審査状態の取得手段を持たないため、この確認は `submit` の commit 時に行われ、`dry-run` では検出できません）。
+
+#### 本番トラックの有効化
+
+`track = production` は、Google Play の本番アクセス承認後に Environment `google-play` の Variable `PLAY_PRODUCTION_SUBMISSION_ENABLED` を `true` にするまで、`dry-run` も含めて拒否されます。有効化する前に、テストトラックで `dry-run` → `submit` の流れを一通り確認してください。
+
+### ローカルでのテスト
+
+ストア API はモックに差し替えてテストしており、実際の提出や公開は行いません。
+
+```shell
+python3 -m pip install -r scripts/requirements-store-review.txt
+python3 -m unittest discover -s scripts/tests -t scripts
+```
+
 ## Dependabot 運用ポリシー
 
 - Dependabot の Pull Request では GitHub Actions で Android / iOS ビルドを自動実行します。

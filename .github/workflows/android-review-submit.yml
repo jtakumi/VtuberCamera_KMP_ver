@@ -1,0 +1,82 @@
+name: Android Review Submission
+
+# 手動実行専用。Google Play にアップロード済みの署名済み AAB（versionCode 指定）を、指定トラックのリリースとして提出する。
+# 既定は内部テストトラックでの事前確認のみで、commit（提出）はしません。
+# 本番トラックは、Google Play の本番アクセス承認後に Environment「google-play」の変数
+# PLAY_PRODUCTION_SUBMISSION_ENABLED を true にするまで拒否されます（README 参照）。
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: アップロード済み AAB の versionCode（例 14）。最新版の自動選択はしません
+        required: true
+        type: string
+      release_notes_ja:
+        description: 日本語のリリースノート（500 文字以内。改行は \n と入力）
+        required: true
+        type: string
+      track:
+        description: 提出先トラック。まずは internal 等のテストトラックで検証する
+        required: true
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+        default: internal
+      mode:
+        description: dry-run = 事前確認のみ（既定） / submit = 提出
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - submit
+        default: dry-run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-review-submission
+  cancel-in-progress: false
+
+jobs:
+  review-submission:
+    name: ${{ inputs.mode }} / Android ${{ inputs.track }} versionCode ${{ inputs.version_code }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: google-play
+    steps:
+      # 実提出は main のコードでのみ行う（任意ブランチのスクリプトに Secrets を渡さない）。
+      - name: Require main branch for submission
+        if: inputs.mode == 'submit' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::実提出は main ブランチからのみ実行できます（現在: ${GITHUB_REF_NAME}）。dry-run は任意のブランチで実行できます"
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: python -m pip install -r scripts/requirements-store-review.txt
+
+      - name: Check or submit Google Play release
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_PRODUCTION_SUBMISSION_ENABLED: ${{ vars.PLAY_PRODUCTION_SUBMISSION_ENABLED }}
+          PACKAGE_NAME: jtakumi.vtubercamera
+          VERSION_CODE: ${{ inputs.version_code }}
+          RELEASE_NOTES_JA: ${{ inputs.release_notes_ja }}
+          TRACK: ${{ inputs.track }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          python scripts/submit_play_release.py \
+            --package-name "$PACKAGE_NAME" \
+            --version-code "$VERSION_CODE" \
+            --track "$TRACK" \
+            --release-notes-ja "$RELEASE_NOTES_JA" \
+            --mode "$MODE"
