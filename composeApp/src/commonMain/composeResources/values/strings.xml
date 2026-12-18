@@ -1,7 +1,7 @@
 <resources>
     <string name="camera_permission_required_message">カメラプレビューを表示するにはカメラ権限が必要です。</string>
     <string name="camera_permission_granted_description">権限を許可するとカメラのプレビューを表示します。</string>
-    <string name="camera_permission_request_button">カメラを許可</string>
+    <string name="camera_permission_request_button">続ける</string>
     <string name="camera_settings_button">設定</string>
     <string name="camera_capture_button">写真撮影</string>
     <string name="camera_video_record_button">録画開始</string>
