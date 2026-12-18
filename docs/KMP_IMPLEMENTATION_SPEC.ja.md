@@ -10,7 +10,7 @@
 
 - Compose Multiplatform ベースの camera 画面構成 (`CameraRoute` / `CameraScreen`)
 - `CameraViewModel` による権限・プレビュー状態・レンズ向き・ズーム・アバター状態・設定の一元管理
-- face tracking 表示用の共有モデル (`NormalizedFaceFrame` / `FaceTrackingUiState`)
+- face tracking の共有モデル (`NormalizedFaceFrame`)
 - ズーム状態管理 (`CameraZoomUiState`) と zoom ratio 更新 API
 - アバター表示倍率管理 (`AvatarScaleUiState` / `AvatarScaleController`) とピンチ操作対象の切り替え (`PinchGestureTarget` / `PinchGestureController`)
 - アバター表示位置管理 (`AvatarPositionUiState` / `AvatarPositionController`)。ドラッグ量を画面の幅・高さに対する割合 (`AvatarOffset`) で保持する
@@ -74,7 +74,7 @@
 - Liquid Glass は 2 系統を持つ。OS がガラスを提供する iOS 26 以降では、`UIVisualEffectView` + `UIGlassEffect` を interop view として操作 UI の背面へ敷き、背後のぼかしと屈折を OS に任せる。カメラ映像とアバターは platform view として Compose の外で描画されるため、Compose の塗りではぼかせないが、UIKit の view として重ねれば OS 側からは同じ window の背景として扱える。
 - OS がガラスを提供しない Android と iOS 26 未満では、Compose だけで近似する。backdrop blur は使わず、透過 tint、上端の specular highlight、縁のリムライト、落ち影の重ねで面を表す。どちらの系統でも前景色は共有の `LiquidGlassStyle` を使うため、文字とアイコンのコントラストは揃う。
 - OS 側のガラスは shared から直接は作らない。`UIGlassEffect` を参照すると iOS 26 SDK が必要になるため、`iosApp` が `LiquidGlassBackdropViewProvider` として view を供給し、shared は `UIView` として位置と重ね順だけを決める。Filament renderer host view と同じ構成にしている。
-- `FaceTrackingPresenter` は platform から受け取った `NormalizedFaceFrame` を `FaceToAvatarMapper` へ渡し、UI 表示用 `FaceTrackingUiState` と renderer 用 `AvatarRenderState` を同時に更新する。
+- `FaceTrackingPresenter` は platform から受け取った `NormalizedFaceFrame` を `FaceToAvatarMapper` へ渡し、renderer 用 `AvatarRenderState` を更新する。
 - 顔未検出または tracking confidence 低下時は `AvatarRenderState` を `NotTracked` / `Lost` へ遷移させ、前回姿勢から neutral へ平滑に戻す。
 - Android renderer は共有 state に Android 向けの軽い gain / emphasis を適用してから、head bone transform と VRM expression morph weights へ反映する。
 - iOS renderer bridge は共有 state を `VTCAvatarRenderState` へ変換して native 側へ渡す。`iosApp/Configuration/Filament.xcconfig` の SDK / linker 設定が空のため、native mesh loading / morph application は未実装として扱う。
@@ -86,7 +86,7 @@
 - **CameraSessionController** (`camera/session`): プレビュー開始 / 再試行と `observePreviewState()` による repository state 同期を担う。依存は `CameraRepository`。
 - **CameraPermissionCoordinator** (`camera/permission`): 権限の確認・要求・状態反映を担う。`PermissionChange`（`GrantedEntered` / `GrantedRefreshed` / `DeniedReceived` / `UnknownReceived`）を発行し、`CameraViewModel` が session 側のエフェクトへ wiring する。依存は `PermissionRepository`。
 - **CameraZoomController** (`camera/zoom`): ズーム倍率の計算・反映と `observeZoomState()` を担う。依存は `CameraRepository`。
-- **FaceTrackingPresenter** (`camera/facetracking`): `NormalizedFaceFrame` から `FaceTrackingUiState` と `AvatarRenderState` への変換を担う。`FaceToAvatarMapper` への委譲もここに寄せている。
+- **FaceTrackingPresenter** (`camera/facetracking`): `NormalizedFaceFrame` から `AvatarRenderState` への変換を担う。`FaceToAvatarMapper` への委譲もここに寄せている。
 - **AvatarSelectionController** (`camera/avatar`): ファイル選択結果の反映、`AvatarAssetStore` 上のアセット寿命管理、読み込み失敗時の選択解除を担う。
 - **CameraUiVisibilityController** (`camera/uivisibility`): 操作 UI を隠す UI 非表示モードの ON / OFF（`onHideUi` / `onShowUi`）を担う。
 
