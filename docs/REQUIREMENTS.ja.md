@@ -138,7 +138,7 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 - iOS は `AVCapturePhotoOutput` で撮影し、撮影データを一時ファイルを介さず Photos へ追加する（`PHAssetCreationRequest`、add-only 権限）。保存先の識別子は `ph://<localIdentifier>` として返す。
 - 保存の成功を `Succeeded(uri)` で表し、`uri` はギャラリー項目を指す。成功時は案内「写真をギャラリーに保存しました。」、保存を含む撮影の失敗時は `PhotoCaptureFailed` エラーメッセージを表示する（Photos の権限拒否も撮影の失敗として扱う）。
 - 完了 / 失敗の結果は、次の操作（モード切り替え・録画開始）で通知済みとして `Idle` へ戻し、古い写真の通知が別の操作の通知を隠さないようにする。直前に保存した写真の URI は保持する。
-- 注記: 撮影した写真のギャラリーからの削除と、ギャラリーの閲覧は未実装（第 5 章参照）。`CameraViewModel.onDeletePhoto` はローカルファイルの URI だけを削除でき、ギャラリー項目の URI に対しては `PhotoDeleteFailed` になる（画面からは未接続）。
+- 注記: 撮影した写真のギャラリーからの削除と、ギャラリーの閲覧は未実装（第 5 章参照）。
 
 ### FR-06 VRM / GLB アバターファイル選択
 
