@@ -5,6 +5,7 @@
 
 package com.example.vtubercamera_kmp_ver.camera
 
+import com.example.vtubercamera_kmp_ver.camera.facetracking.FaceFrameSmoother
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -16,16 +17,6 @@ import kotlinx.cinterop.useContents
 import platform.darwin.simd_float4x4
 
 internal const val IOS_LIMITED_TRACKING_CONFIDENCE: Float = 0.65f
-private const val IOS_HEAD_YAW_SMOOTHING_ALPHA = 0.45f
-private const val IOS_HEAD_PITCH_SMOOTHING_ALPHA = 0.45f
-private const val IOS_HEAD_ROLL_SMOOTHING_ALPHA = 0.4f
-private const val IOS_SMILE_SMOOTHING_ALPHA = 0.35f
-private const val IOS_BLINK_HIGH_THRESHOLD = 0.68f
-private const val IOS_BLINK_LOW_THRESHOLD = 0.32f
-private const val IOS_BLINK_CLOSING_ALPHA = 0.55f
-private const val IOS_BLINK_OPENING_ALPHA = 0.28f
-private const val IOS_JAW_OPENING_ALPHA = 0.58f
-private const val IOS_JAW_CLOSING_ALPHA = 0.24f
 internal const val IOS_FACE_FRAME_DISPATCH_INTERVAL_SECONDS: Double = 1.0 / 30.0
 
 internal enum class IOSFaceTrackingState {
@@ -176,7 +167,7 @@ internal fun IOSHeadPoseDegrees.toNormalizedFaceFrame(
         jawOpen = clampedBlendShapes.jawOpen,
         mouthSmile = (clampedBlendShapes.smileLeft + clampedBlendShapes.smileRight) / 2f,
     )
-    return smoothFaceTrackingFrame(previousFrame = previousFrame, currentFrame = currentFrame)
+    return FaceFrameSmoother.smooth(previousFrame = previousFrame, currentFrame = currentFrame)
 }
 
 // ARKit の transform 行列要素から head pose を度数へ変換する。
@@ -222,60 +213,6 @@ private fun IOSFaceTrackingBlendShapeValues.clamped(): IOSFaceTrackingBlendShape
         smileLeft = smileLeft.coerceIn(0f, 1f),
         smileRight = smileRight.coerceIn(0f, 1f),
     )
-}
-
-// ARKit の生データを Android 側と近い応答にそろえるため平滑化する。
-private fun smoothFaceTrackingFrame(
-    previousFrame: NormalizedFaceFrame?,
-    currentFrame: NormalizedFaceFrame,
-): NormalizedFaceFrame {
-    if (previousFrame == null) {
-        return currentFrame
-    }
-
-    return currentFrame.copy(
-        headYawDegrees = lerp(
-            previousFrame.headYawDegrees,
-            currentFrame.headYawDegrees,
-            IOS_HEAD_YAW_SMOOTHING_ALPHA,
-        ),
-        headPitchDegrees = lerp(
-            previousFrame.headPitchDegrees,
-            currentFrame.headPitchDegrees,
-            IOS_HEAD_PITCH_SMOOTHING_ALPHA,
-        ),
-        headRollDegrees = lerp(
-            previousFrame.headRollDegrees,
-            currentFrame.headRollDegrees,
-            IOS_HEAD_ROLL_SMOOTHING_ALPHA,
-        ),
-        leftEyeBlink = smoothBlink(previousFrame.leftEyeBlink, currentFrame.leftEyeBlink),
-        rightEyeBlink = smoothBlink(previousFrame.rightEyeBlink, currentFrame.rightEyeBlink),
-        jawOpen = smoothJaw(previousFrame.jawOpen, currentFrame.jawOpen),
-        mouthSmile = lerp(previousFrame.mouthSmile, currentFrame.mouthSmile, IOS_SMILE_SMOOTHING_ALPHA),
-    )
-}
-
-// まばたきは閉じる方向をやや強めに追従させる。
-private fun smoothBlink(previous: Float, current: Float): Float {
-    val snapped = when {
-        current >= IOS_BLINK_HIGH_THRESHOLD -> 1f
-        current <= IOS_BLINK_LOW_THRESHOLD -> 0f
-        else -> current
-    }
-    val alpha = if (snapped > previous) IOS_BLINK_CLOSING_ALPHA else IOS_BLINK_OPENING_ALPHA
-    return lerp(previous, snapped, alpha).coerceIn(0f, 1f)
-}
-
-// 口の開きは開閉速度差を持たせて違和感を抑える。
-private fun smoothJaw(previous: Float, current: Float): Float {
-    val alpha = if (current > previous) IOS_JAW_OPENING_ALPHA else IOS_JAW_CLOSING_ALPHA
-    return lerp(previous, current, alpha).coerceIn(0f, 1f)
-}
-
-// 共通の線形補間で角度と表情係数をならす。
-private fun lerp(start: Float, end: Float, alpha: Float): Float {
-    return start + (end - start) * alpha
 }
 
 // ラジアンを UI 表示向けの度数へ変換する。
