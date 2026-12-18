@@ -51,7 +51,7 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 - ズーム状態 (`CameraZoomUiState`) と zoom ratio の更新
 - アバター表示倍率 (`AvatarScaleUiState`) とピンチ操作対象 (`PinchGestureTarget`) の管理
 - アバター表示位置 (`AvatarPositionUiState`) のドラッグ操作による管理
-- face tracking の共有表示モデルと avatar 反映 state
+- face tracking の共有モデルと avatar 反映 state
 - VRM / GLB バイナリのパースと選択済み avatar metadata 抽出
 - VRM runtime descriptor による humanoid bone / expression / lookAt 情報の保持
 - アバターアセット管理 (`AvatarAssetStore`) と renderer slot への受け渡し
