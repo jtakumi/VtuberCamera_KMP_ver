@@ -7,7 +7,6 @@ import com.example.vtubercamera_kmp_ver.camera.CameraZoomUiState
 import com.example.vtubercamera_kmp_ver.camera.PermissionRepository
 import com.example.vtubercamera_kmp_ver.camera.PermissionState
 import com.example.vtubercamera_kmp_ver.camera.PhotoCaptureState
-import com.example.vtubercamera_kmp_ver.camera.PhotoDeletionState
 import com.example.vtubercamera_kmp_ver.camera.PreviewState
 import com.example.vtubercamera_kmp_ver.camera.VideoRecordingState
 import com.example.vtubercamera_kmp_ver.camera.settings.BgmPlayer
@@ -26,13 +25,11 @@ internal class FakeCameraRepository(
         CameraLensFacing.Front,
     ),
     private val startPreviewResult: Result<CameraLensFacing>? = null,
-    private val deletePhotoResult: Result<Unit> = Result.success(Unit),
     private val startVideoRecordingResult: Result<Unit> = Result.success(Unit),
     private val stopVideoRecordingResult: Result<String?> = Result.success("fake://video.mp4"),
 ) : CameraRepository {
     private val previewState = MutableStateFlow<PreviewState>(PreviewState.Preparing)
     private val photoCaptureState = MutableStateFlow<PhotoCaptureState>(PhotoCaptureState.Idle)
-    private val photoDeletionState = MutableStateFlow<PhotoDeletionState>(PhotoDeletionState.Idle)
     private val videoRecordingState = MutableStateFlow<VideoRecordingState>(VideoRecordingState.Idle)
     private val zoomUiState = MutableStateFlow(
         CameraZoomUiState(
@@ -58,7 +55,6 @@ internal class FakeCameraRepository(
     val resolveInitialLensRequests = mutableListOf<CameraLensFacing>()
     val startVideoRecordingRequests = mutableListOf<VideoRecordingAudioOptions>()
     val setZoomRatioRequests = mutableListOf<Float>()
-    val deletePhotoRequests = mutableListOf<String>()
 
     override suspend fun startPreview(lensFacing: CameraLensFacing): Result<CameraLensFacing> {
         startPreviewCallCount += 1
@@ -119,25 +115,6 @@ internal class FakeCameraRepository(
                 onFailure = { VideoRecordingState.Failed(CameraError.VideoRecordFailed) },
             )
         }
-    }
-
-    override fun observePhotoDeletionState(): Flow<PhotoDeletionState> {
-        return photoDeletionState.asStateFlow()
-    }
-
-    override suspend fun deletePhoto(uri: String): Result<Unit> {
-        deletePhotoRequests += uri
-        photoDeletionState.value = PhotoDeletionState.Deleting
-        return deletePhotoResult.fold(
-            onSuccess = {
-                photoDeletionState.value = PhotoDeletionState.Succeeded
-                Result.success(Unit)
-            },
-            onFailure = { throwable ->
-                photoDeletionState.value = PhotoDeletionState.Failed(CameraError.PhotoDeleteFailed)
-                Result.failure(throwable)
-            },
-        )
     }
 
     override fun onPlatformPreviewStarted(lensFacing: CameraLensFacing) {
