@@ -31,7 +31,7 @@ The goal is to keep documentation useful without rewriting history or guessing.
 4. Do not describe Android and iOS as equally shared if the implementation is asymmetric.
 5. Before proposing changes, read repository-level guidance and coding rules:
    - `.codex/AGENTS.md`
-   - `.codex/mobile-coding-conventions/SKILL.md`
+   - `.github/skills/mobile-coding-conventions/SKILL.md`
 
 ## Files To Check First
 

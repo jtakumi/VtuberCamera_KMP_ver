@@ -5,12 +5,13 @@ name: "Repository Overview Guidance"
 # Repository Overview Guidance
 
 - リポジトリ全体を説明するときは、最初にプロダクト目的を短く示す。
-- このリポジトリは Android / iOS 向けの VTuber camera 基盤を Kotlin Multiplatform で整備しているが、現時点の中心は camera MVP であることを明示する。
-- AR、VRM、face tracking、avatar control は将来拡張の文脈で触れ、実装済みのように言わない。
+- このリポジトリは Android / iOS 向けの VTuber camera アプリを Kotlin Multiplatform で開発している。
+- VRM、face tracking、avatar control は、一部が実装済みで一部が未実装である。どこまで実装済みかは README の現行実装セクションと実コードで確認し、このファイルの記述を根拠にしない。
 
 ## Current Reality First
 
 - 説明の基準は現行コードと README を優先し、調査メモや設計 docs は計画や候補として区別する。
+- ドキュメント（このファイルを含む）とコードが食い違ったら、コードに従い、食い違いをユーザーに報告する。
 - 実装済み事項と未実装事項を分けて書く。
 - 仕様書や research 文書の内容を、そのまま現在の挙動として扱わない。
 
@@ -46,7 +47,7 @@ name: "Repository Overview Guidance"
 - Android の現行 face tracking 文脈では、ML Kit Face Detection を採用済みの縦切りとして扱う。
 - iOS 技術としては AVFoundation、UIKitView、UIKit、SwiftUI を挙げる。
 - テスト文脈では `kotlin.test` と Turbine を説明候補にする。
-- 技術スタックを説明するときも、現在採用しているものと、MediaPipe、ARKit、Filament、VRM など将来候補のものを混ぜない。
+- 採用済みの技術は `gradle/libs.versions.toml` と README の「採用ライブラリ」で確認し、docs の調査メモにある候補技術と混ぜない。
 
 ## Explanation Rules
 
@@ -58,9 +59,9 @@ name: "Repository Overview Guidance"
 
 ## If The User Asks For Current Features
 
-- Android では camera preview、権限確認、フロント / バック切替が主な実装済み要素であることを起点にする。
-- iOS でも camera preview、権限確認、フロント / バック切替、ファイル選択の流れを説明候補にする。
-- 写真撮影、保存 / 削除、フラッシュ、ズーム、AR / VRM 連携は未実装または別フェーズとして扱う。
+- 現行機能の有無は、README の現行実装セクションと実コードで確認してから答える。このファイルには機能の有無を列挙しない（変更のたびに古くなるため）。
+- README の自動生成ブロックは `scripts/update_readme.py` が現行実装から更新する。
+- docs の仕様書・調査メモに書かれている機能は、コードで確認できるまで計画として扱う。
 
 ## If The User Asks For Architecture
 
