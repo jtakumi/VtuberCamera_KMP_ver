@@ -2,14 +2,13 @@ package com.example.vtubercamera_kmp_ver.camera.facetracking
 
 import com.example.vtubercamera_kmp_ver.avatar.mapping.FaceToAvatarMapper
 import com.example.vtubercamera_kmp_ver.avatar.state.AvatarRenderState
-import com.example.vtubercamera_kmp_ver.camera.FaceTrackingUiState
 import com.example.vtubercamera_kmp_ver.camera.NormalizedFaceFrame
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-// 顔トラッキングの生フレームを UI 状態と avatar render state へ変換する。
+// 顔トラッキングの生フレームを avatar render state へ変換する。
 class FaceTrackingPresenter(
     private val faceToAvatarMapper: FaceToAvatarMapper = FaceToAvatarMapper(),
 ) {
@@ -22,19 +21,12 @@ class FaceTrackingPresenter(
                 frame = frame,
                 previousState = current.avatarRender,
             )
-            FaceTrackingPresenterState(
-                faceTracking = FaceTrackingUiState(
-                    isTracking = frame != null,
-                    frame = frame,
-                ),
-                avatarRender = nextAvatarRender,
-            )
+            FaceTrackingPresenterState(avatarRender = nextAvatarRender)
         }
     }
 }
 
-// 顔トラッキング表示状態と avatar render state をまとめて伝えるための内部状態。
+// 顔トラッキングから求めた avatar render state を伝えるための内部状態。
 data class FaceTrackingPresenterState(
-    val faceTracking: FaceTrackingUiState = FaceTrackingUiState(),
     val avatarRender: AvatarRenderState = AvatarRenderState.Neutral,
 )
