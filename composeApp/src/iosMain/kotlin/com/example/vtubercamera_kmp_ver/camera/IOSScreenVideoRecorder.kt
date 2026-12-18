@@ -285,7 +285,7 @@ private class IOSScreenRecordingSession(
         isFinalized = true
         microphoneRecorder?.stop()
         microphoneRecorder = null
-        listOf(replayPath, microphonePath, mergedPath).forEach(::deletePhotoFile)
+        listOf(replayPath, microphonePath, mergedPath).forEach(::deleteLocalFile)
         if (restoreAudioSession) restoreDefaultAudioSessionMode()
         onFinalized(uri, error)
     }
