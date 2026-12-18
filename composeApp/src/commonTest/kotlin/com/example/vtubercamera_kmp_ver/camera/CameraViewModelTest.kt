@@ -519,7 +519,7 @@ class CameraViewModelTest {
         }
 
     @Test
-    fun onFaceTrackingFrameChanged_keepsRawFrameForDeferredDisplayFormatting() = runTest {
+    fun onFaceTrackingFrameChanged_withFrame_marksAvatarTracking() = runTest {
         val viewModel = CameraViewModel(
             cameraRepository = FakeCameraRepository(),
             permissionRepository = FakePermissionRepository(PermissionState.Unknown),
@@ -540,11 +540,13 @@ class CameraViewModelTest {
         viewModel.onFaceTrackingFrameChanged(frame)
         advanceUntilIdle()
 
-        assertEquals(frame, viewModel.uiState.value.faceTracking.frame)
+        val avatarState = viewModel.uiState.value.avatarRender
+        assertEquals(AvatarTrackingStatus.Tracking, avatarState.trackingStatus)
+        assertEquals(100L, avatarState.sourceTimestampMillis)
     }
 
     @Test
-    fun onFaceTrackingFrameChanged_whenFrameIsNull_setsNotTrackingAndClearsFrame() = runTest {
+    fun onFaceTrackingFrameChanged_whenFrameIsNull_marksAvatarNotTracked() = runTest {
         val viewModel = CameraViewModel(
             cameraRepository = FakeCameraRepository(),
             permissionRepository = FakePermissionRepository(PermissionState.Unknown),
@@ -556,9 +558,10 @@ class CameraViewModelTest {
         viewModel.onFaceTrackingFrameChanged(null)
         advanceUntilIdle()
 
-        val faceTracking = viewModel.uiState.value.faceTracking
-        assertEquals(false, faceTracking.isTracking)
-        assertNull(faceTracking.frame)
+        assertEquals(
+            AvatarTrackingStatus.NotTracked,
+            viewModel.uiState.value.avatarRender.trackingStatus,
+        )
     }
 
     @Test
