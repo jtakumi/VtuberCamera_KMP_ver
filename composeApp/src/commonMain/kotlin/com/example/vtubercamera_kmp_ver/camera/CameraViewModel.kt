@@ -157,12 +157,7 @@ class CameraViewModel(
         }
         mirrorScope.launch {
             faceTrackingPresenter.state.collect { presenter ->
-                _uiState.update {
-                    it.copy(
-                        faceTracking = presenter.faceTracking,
-                        avatarRender = presenter.avatarRender,
-                    )
-                }
+                _uiState.update { it.copy(avatarRender = presenter.avatarRender) }
             }
         }
         mirrorScope.launch {
