@@ -2,6 +2,7 @@ package com.example.vtubercamera_kmp_ver.camera
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.vtubercamera_kmp_ver.avatar.state.AvatarRenderState
 import com.example.vtubercamera_kmp_ver.camera.avatar.AvatarPositionController
 import com.example.vtubercamera_kmp_ver.camera.avatar.AvatarScaleController
 import com.example.vtubercamera_kmp_ver.camera.avatar.AvatarSelectionController
@@ -77,6 +78,11 @@ class CameraViewModel(
     private val _uiState = MutableStateFlow(CameraUiState())
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
+    // 顔トラッキングに合わせて毎フレーム変わるアバターの描画状態。画面全体の再描画を避けるため、
+    // uiState とは分けて公開し、アバターの描画レイヤーだけが購読する。
+    private val _avatarRenderState = MutableStateFlow(AvatarRenderState.Neutral)
+    val avatarRenderState: StateFlow<AvatarRenderState> = _avatarRenderState.asStateFlow()
+
     // controller の同期 update 直後に uiState.value が見えるよう、Unconfined で per-controller collect する。
     // viewModelScope の Job を共有しているため、ViewModel cleared 時にまとめて cancel される。
     private val mirrorScope = CoroutineScope(
@@ -121,7 +127,7 @@ class CameraViewModel(
         }
         mirrorScope.launch {
             faceTrackingPresenter.state.collect { presenter ->
-                _uiState.update { it.copy(avatarRender = presenter.avatarRender) }
+                _avatarRenderState.value = presenter.avatarRender
             }
         }
         mirrorScope.launch {
