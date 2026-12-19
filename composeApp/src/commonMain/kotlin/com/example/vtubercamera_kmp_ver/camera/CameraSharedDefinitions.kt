@@ -6,12 +6,10 @@ import org.jetbrains.compose.resources.StringResource
 import vtubercamera_kmp_ver.composeapp.generated.resources.Res
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_error_permission_denied
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_error_photo_capture_failed
-import vtubercamera_kmp_ver.composeapp.generated.resources.camera_error_photo_delete_failed
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_error_preview_initialization_failed
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_error_unavailable
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_error_unknown
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_error_video_record_failed
-import vtubercamera_kmp_ver.composeapp.generated.resources.camera_photo_delete_succeeded
 
 // 画面から参照する共有のカメラ権限状態。
 enum class PermissionState {
@@ -34,7 +32,6 @@ enum class CameraError {
     CameraUnavailable,
     PreviewInitializationFailed,
     PhotoCaptureFailed,
-    PhotoDeleteFailed,
     VideoRecordFailed,
     Unknown,
 }
@@ -82,17 +79,6 @@ val VideoRecordingState.isInProgress: Boolean
         -> false
     }
 
-// 撮影画像の削除に関する共有 UI 状態。
-sealed interface PhotoDeletionState {
-    data object Idle : PhotoDeletionState
-
-    data object Deleting : PhotoDeletionState
-
-    data object Succeeded : PhotoDeletionState
-
-    data class Failed(val error: CameraError) : PhotoDeletionState
-}
-
 // 共有のカメラ UI で、案内バナーとエラーバナーを区別する。
 enum class CameraMessageType {
     Guide,
@@ -114,7 +100,6 @@ fun CameraError.toCameraMessage(): CameraMessage {
             Res.string.camera_error_preview_initialization_failed
         }
         CameraError.PhotoCaptureFailed -> Res.string.camera_error_photo_capture_failed
-        CameraError.PhotoDeleteFailed -> Res.string.camera_error_photo_delete_failed
         CameraError.VideoRecordFailed -> Res.string.camera_error_video_record_failed
         CameraError.Unknown -> Res.string.camera_error_unknown
     }
@@ -144,17 +129,6 @@ fun VideoRecordingState.toCameraMessage(): CameraMessage? = when (this) {
     is VideoRecordingState.Failed -> error.toCameraMessage()
 }
 
-fun PhotoDeletionState.toCameraMessage(): CameraMessage? = when (this) {
-    PhotoDeletionState.Idle,
-    PhotoDeletionState.Deleting,
-    -> null
-    PhotoDeletionState.Succeeded -> CameraMessage(
-        type = CameraMessageType.Guide,
-        messageRes = Res.string.camera_photo_delete_succeeded,
-    )
-    is PhotoDeletionState.Failed -> error.toCameraMessage()
-}
-
 // リポジトリ呼び出し失敗時も、ドメイン上のカメラエラー種別を保持する。
 class CameraRepositoryException(val error: CameraError) : Exception(error.name)
 
@@ -180,10 +154,6 @@ interface CameraRepository {
 
     // 録画を停止し、ギャラリーへの保存完了まで待って保存先の URI を返す。録画中でなければ失敗する。
     suspend fun stopVideoRecording(): Result<String?>
-
-    fun observePhotoDeletionState(): Flow<PhotoDeletionState>
-
-    suspend fun deletePhoto(uri: String): Result<Unit>
 
     fun onPlatformPreviewStarted(lensFacing: CameraLensFacing)
 

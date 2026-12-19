@@ -930,11 +930,11 @@ class CameraViewModelTest {
     }
 
     // ---------------------------------------------------------------------------
-    // onCapturePhoto() / onDeletePhoto()
+    // onCapturePhoto()
     // ---------------------------------------------------------------------------
 
     @Test
-    fun onCapturePhoto_publishesSucceededStateAndExposesCapturedPhotoUri() = runTest {
+    fun onCapturePhoto_publishesSucceededState() = runTest {
         val cameraRepository = FakeCameraRepository()
         val viewModel = CameraViewModel(
             cameraRepository = cameraRepository,
@@ -946,75 +946,7 @@ class CameraViewModelTest {
         viewModel.onCapturePhoto()
         advanceUntilIdle()
 
-        val uiState = viewModel.uiState.value
-        assertEquals(PhotoCaptureState.Succeeded("fake://photo.jpg"), uiState.photoCapture)
-        assertEquals("fake://photo.jpg", uiState.capturedPhotoUri)
-        assertEquals(true, uiState.canDeletePhoto)
-    }
-
-    @Test
-    fun onDeletePhoto_afterCapture_deletesCapturedPhotoAndClearsUri() = runTest {
-        val cameraRepository = FakeCameraRepository()
-        val viewModel = CameraViewModel(
-            cameraRepository = cameraRepository,
-            permissionRepository = FakePermissionRepository(PermissionState.Unknown),
-            settingsPlatform = FakeCameraSettingsPlatform().platform,
-        )
-        advanceUntilIdle()
-
-        viewModel.onCapturePhoto()
-        advanceUntilIdle()
-
-        viewModel.onDeletePhoto()
-        advanceUntilIdle()
-
-        val uiState = viewModel.uiState.value
-        assertEquals(listOf("fake://photo.jpg"), cameraRepository.deletePhotoRequests)
-        assertEquals(PhotoDeletionState.Succeeded, uiState.photoDeletion)
-        assertNull(uiState.capturedPhotoUri)
-        assertEquals(false, uiState.canDeletePhoto)
-    }
-
-    @Test
-    fun onDeletePhoto_withoutCapturedPhoto_doesNotCallRepository() = runTest {
-        val cameraRepository = FakeCameraRepository()
-        val viewModel = CameraViewModel(
-            cameraRepository = cameraRepository,
-            permissionRepository = FakePermissionRepository(PermissionState.Unknown),
-            settingsPlatform = FakeCameraSettingsPlatform().platform,
-        )
-        advanceUntilIdle()
-
-        viewModel.onDeletePhoto()
-        advanceUntilIdle()
-
-        assertEquals(emptyList(), cameraRepository.deletePhotoRequests)
-        assertEquals(PhotoDeletionState.Idle, viewModel.uiState.value.photoDeletion)
-    }
-
-    @Test
-    fun onDeletePhoto_whenDeletionFails_setsFailedStateAndKeepsCapturedPhotoUri() = runTest {
-        val cameraRepository = FakeCameraRepository(
-            deletePhotoResult = Result.failure(
-                CameraRepositoryException(CameraError.PhotoDeleteFailed),
-            ),
-        )
-        val viewModel = CameraViewModel(
-            cameraRepository = cameraRepository,
-            permissionRepository = FakePermissionRepository(PermissionState.Unknown),
-            settingsPlatform = FakeCameraSettingsPlatform().platform,
-        )
-        advanceUntilIdle()
-
-        viewModel.onCapturePhoto()
-        advanceUntilIdle()
-        viewModel.onDeletePhoto()
-        advanceUntilIdle()
-
-        val uiState = viewModel.uiState.value
-        assertEquals(PhotoDeletionState.Failed(CameraError.PhotoDeleteFailed), uiState.photoDeletion)
-        assertEquals("fake://photo.jpg", uiState.capturedPhotoUri)
-        assertEquals(CameraMessageType.Error, uiState.photoDeletion.toCameraMessage()?.type)
+        assertEquals(PhotoCaptureState.Succeeded("fake://photo.jpg"), viewModel.uiState.value.photoCapture)
     }
 
     // ---------------------------------------------------------------------------
@@ -1232,9 +1164,8 @@ class CameraViewModelTest {
         viewModel.onToggleVideoRecording()
         advanceUntilIdle()
 
-        // 古い写真の保存通知が、録画の通知を隠さないよう Idle へ戻る。撮影済み URI は保持する。
+        // 古い写真の保存通知が、録画の通知を隠さないよう Idle へ戻る。
         assertEquals(PhotoCaptureState.Idle, viewModel.uiState.value.photoCapture)
-        assertEquals("fake://photo.jpg", viewModel.uiState.value.capturedPhotoUri)
     }
 
     @Test

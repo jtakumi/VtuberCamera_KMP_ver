@@ -12,7 +12,6 @@ import com.example.vtubercamera_kmp_ver.camera.gesture.PinchGestureController
 import com.example.vtubercamera_kmp_ver.camera.permission.CameraPermissionCoordinator
 import com.example.vtubercamera_kmp_ver.camera.permission.PermissionChange
 import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureController
-import com.example.vtubercamera_kmp_ver.camera.photo.PhotoDeletionController
 import com.example.vtubercamera_kmp_ver.camera.session.CameraSessionController
 import com.example.vtubercamera_kmp_ver.camera.settings.BackgroundImageCrop
 import com.example.vtubercamera_kmp_ver.camera.settings.CameraSettingsController
@@ -57,10 +56,6 @@ class CameraViewModel(
         cameraRepository = cameraRepository,
         scope = viewModelScope,
     )
-    private val photoDeletionController = PhotoDeletionController(
-        cameraRepository = cameraRepository,
-        scope = viewModelScope,
-    )
     private val settingsController = CameraSettingsController(
         repository = settingsPlatform.settingsRepository,
         bgmPlayer = settingsPlatform.bgmPlayer,
@@ -88,9 +83,6 @@ class CameraViewModel(
         viewModelScope.coroutineContext + Dispatchers.Unconfined,
     )
 
-    // 撮影に成功した画像 URI を保持し、削除対象として参照する。削除成功でクリアする。
-    private var lastCapturedPhotoUri: String? = null
-
     init {
         mirrorScope.launch {
             sessionController.state.collect { session ->
@@ -109,35 +101,7 @@ class CameraViewModel(
         }
         mirrorScope.launch {
             photoCaptureController.state.collect { photoCapture ->
-                if (photoCapture is PhotoCaptureState.Succeeded) {
-                    lastCapturedPhotoUri = photoCapture.uri
-                }
-                _uiState.update {
-                    // 新しい撮影サイクルが始まったら、前回の削除結果バナーを消す。
-                    val photoDeletion = if (photoCapture == PhotoCaptureState.Capturing) {
-                        PhotoDeletionState.Idle
-                    } else {
-                        it.photoDeletion
-                    }
-                    it.copy(
-                        photoCapture = photoCapture,
-                        photoDeletion = photoDeletion,
-                        capturedPhotoUri = lastCapturedPhotoUri,
-                    )
-                }
-            }
-        }
-        mirrorScope.launch {
-            photoDeletionController.state.collect { photoDeletion ->
-                if (photoDeletion == PhotoDeletionState.Succeeded) {
-                    lastCapturedPhotoUri = null
-                }
-                _uiState.update {
-                    it.copy(
-                        photoDeletion = photoDeletion,
-                        capturedPhotoUri = lastCapturedPhotoUri,
-                    )
-                }
+                _uiState.update { it.copy(photoCapture = photoCapture) }
             }
         }
         mirrorScope.launch {
@@ -344,11 +308,6 @@ class CameraViewModel(
     fun onCapturePhoto() {
         videoRecordingController.onOutcomeAcknowledged()
         photoCaptureController.capturePhoto()
-    }
-
-    fun onDeletePhoto() {
-        val uri = lastCapturedPhotoUri ?: return
-        photoDeletionController.deletePhoto(uri)
     }
 
     fun onDismissFilePickerError() {

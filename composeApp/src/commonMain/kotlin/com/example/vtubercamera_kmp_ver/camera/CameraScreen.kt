@@ -164,7 +164,6 @@ fun CameraRoute(
             permission = uiState.permission,
             zoom = uiState.zoom,
             photoCapture = uiState.photoCapture,
-            photoDeletion = uiState.photoDeletion,
             captureMode = uiState.captureMode.mode,
             videoRecording = uiState.videoRecording,
             avatarRender = uiState.avatarRender,
@@ -221,7 +220,6 @@ fun CameraScreen(
     permission: CameraPermissionUiState,
     zoom: CameraZoomUiState,
     photoCapture: PhotoCaptureState,
-    photoDeletion: PhotoDeletionState,
     captureMode: CameraCaptureMode,
     videoRecording: VideoRecordingState,
     avatarRender: AvatarRenderState,
@@ -255,8 +253,7 @@ fun CameraScreen(
 ) {
     val glass = rememberLiquidGlassAppearance(backgroundMode.overlayGlassTone)
     val previewError = session.previewState as? PreviewState.Error
-    val cameraMessage = photoDeletion.toCameraMessage()
-        ?: photoCapture.toCameraMessage()
+    val cameraMessage = photoCapture.toCameraMessage()
         ?: videoRecording.toCameraMessage()
         // 権限拒否は専用の画面で案内するため、バナーは出さない。
         ?: session.message?.takeUnless { session.errorState == CameraError.PermissionDenied }
