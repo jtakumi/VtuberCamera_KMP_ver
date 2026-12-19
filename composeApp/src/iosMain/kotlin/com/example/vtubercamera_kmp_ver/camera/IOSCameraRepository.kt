@@ -45,7 +45,7 @@ internal class IOSCameraRepository(
     private val zoomUiState: MutableStateFlow<CameraZoomUiState> = MutableStateFlow(
         CameraZoomUiState()
     ),
-) : CameraRepository {
+) : CameraRepository, IOSCameraPlatformBridge {
     private var pendingLensFacing: CameraLensFacing? = null
 
     private var cameraControl: CameraControl? = null
@@ -194,16 +194,16 @@ internal class IOSCameraRepository(
         cameraControl?.setZoomRatio(updatedZoomRatio)?.let(::onPlatformZoomStateChanged)
     }
 
-    fun onPlatformCameraControlReady(cameraControl: CameraControl?) {
+    override fun onPlatformCameraControlReady(cameraControl: CameraControl?) {
         this.cameraControl = cameraControl
         onPlatformZoomStateChanged(cameraControl?.zoomState() ?: CameraZoomUiState())
     }
 
-    fun onPlatformPhotoCapturerReady(photoCapturer: IOSPhotoCapturer?) {
+    override fun onPlatformPhotoCapturerReady(photoCapturer: IOSPhotoCapturer?) {
         this.photoCapturer = photoCapturer
     }
 
-    fun onPlatformVideoRecorderReady(videoRecorder: IOSVideoRecorder?) {
+    override fun onPlatformVideoRecorderReady(videoRecorder: IOSVideoRecorder?) {
         this.videoRecorder = videoRecorder
     }
 }

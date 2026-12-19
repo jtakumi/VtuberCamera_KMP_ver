@@ -135,7 +135,7 @@ class CameraViewModelTest {
      * [CameraViewModel.initialize] must resolve the initial lens and call
      * [CameraRepository.startPreview], leaving [CameraUiState.session.previewState] as
      * [PreviewState.Preparing] (and eventually [PreviewState.Showing] once the platform signals
-     * success via [CameraRepository.onPlatformPreviewStarted]).
+     * success via [CameraPlatformBridge.onPlatformPreviewStarted]).
      */
     @Test
     fun initialize_whenPermissionGranted_startsCameraPreview() = runTest {

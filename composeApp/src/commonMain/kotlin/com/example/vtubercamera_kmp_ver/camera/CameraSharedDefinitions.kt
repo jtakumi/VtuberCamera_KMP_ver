@@ -155,13 +155,7 @@ interface CameraRepository {
     // 録画を停止し、ギャラリーへの保存完了まで待って保存先の URI を返す。録画中でなければ失敗する。
     suspend fun stopVideoRecording(): Result<String?>
 
-    fun onPlatformPreviewStarted(lensFacing: CameraLensFacing)
-
-    fun onPlatformPreviewError(lensFacing: CameraLensFacing, error: CameraError)
-
     fun observeZoomState(): Flow<CameraZoomUiState>
-
-    fun onPlatformZoomStateChanged(zoomUiState: CameraZoomUiState)
 
     fun setZoomRatio(updatedZoomRatio: Float)
 }

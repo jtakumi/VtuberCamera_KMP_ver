@@ -82,7 +82,7 @@ internal class AndroidCameraRepository(
     private val photoBitmapSaver: (Bitmap) -> String? = ::savePhotoBitmapToTempFile,
     // 取り込み済みの背景画像や BGM を実体のファイルへ解決する。写真の合成と録画の BGM 混合で使う。
     private val storedMediaFileResolver: (StoredMedia) -> File? = { null },
-) : CameraRepository {
+) : CameraRepository, AndroidCameraPlatformBridge {
     private var pendingLensFacing: CameraLensFacing? = null
     private var cameraControl: CameraControl? = null
     private var imageCapture: ImageCapture? = null
@@ -299,15 +299,15 @@ internal class AndroidCameraRepository(
         cameraControl?.setZoomRatio(updatedZoomRatio)
     }
 
-    fun onPlatformCameraControlReady(cameraControl: CameraControl) {
+    override fun onPlatformCameraControlReady(cameraControl: CameraControl) {
         this.cameraControl = cameraControl
     }
 
-    fun onPlatformImageCaptureReady(imageCapture: ImageCapture?) {
+    override fun onPlatformImageCaptureReady(imageCapture: ImageCapture?) {
         this.imageCapture = imageCapture
     }
 
-    fun onPlatformBackgroundModeChanged(backgroundMode: CameraBackgroundMode) {
+    override fun onPlatformBackgroundModeChanged(backgroundMode: CameraBackgroundMode) {
         photoBackgroundColor = when (backgroundMode) {
             CameraBackgroundMode.Black -> CAMERA_BACKGROUND_BLACK
             CameraBackgroundMode.White -> CAMERA_BACKGROUND_WHITE
@@ -317,19 +317,19 @@ internal class AndroidCameraRepository(
     }
 
     /** 取り込み済みのメディアの実体を返す。解決できないときは null を返す。 */
-    fun resolveStoredMediaFile(media: StoredMedia): File? = storedMediaFileResolver(media)
+    override fun resolveStoredMediaFile(media: StoredMedia): File? = storedMediaFileResolver(media)
 
     // 取り込み済みの背景画像を Bitmap へ読み込む。読めないときは null を返し、写真の合成は単色の背景で続ける。
     private fun decodeStoredBackgroundBitmap(media: StoredMedia): Bitmap? =
         storedMediaFileResolver(media)?.let { file -> BitmapFactory.decodeFile(file.path) }
 
     // 設定した背景画像を、撮影画像へ合成する背景として保持する。画像が無いときは単色の背景だけを合成する。
-    fun onPlatformBackgroundImageChanged(backgroundImage: BackgroundImageSettings) {
+    override fun onPlatformBackgroundImageChanged(backgroundImage: BackgroundImageSettings) {
         photoBackgroundImage = backgroundImage
     }
 
     // 画面録画の開始口。画面が破棄されるときは null に戻す。
-    fun onPlatformVideoRecorderReady(videoRecorder: AndroidVideoRecorder?) {
+    override fun onPlatformVideoRecorderReady(videoRecorder: AndroidVideoRecorder?) {
         this.videoRecorder = videoRecorder
     }
 }

@@ -2,6 +2,7 @@ package com.example.vtubercamera_kmp_ver.camera.testing
 
 import com.example.vtubercamera_kmp_ver.camera.CameraError
 import com.example.vtubercamera_kmp_ver.camera.CameraLensFacing
+import com.example.vtubercamera_kmp_ver.camera.CameraPlatformBridge
 import com.example.vtubercamera_kmp_ver.camera.CameraRepository
 import com.example.vtubercamera_kmp_ver.camera.CameraZoomUiState
 import com.example.vtubercamera_kmp_ver.camera.PermissionRepository
@@ -27,7 +28,7 @@ internal class FakeCameraRepository(
     private val startPreviewResult: Result<CameraLensFacing>? = null,
     private val startVideoRecordingResult: Result<Unit> = Result.success(Unit),
     private val stopVideoRecordingResult: Result<String?> = Result.success("fake://video.mp4"),
-) : CameraRepository {
+) : CameraRepository, CameraPlatformBridge {
     private val previewState = MutableStateFlow<PreviewState>(PreviewState.Preparing)
     private val photoCaptureState = MutableStateFlow<PhotoCaptureState>(PhotoCaptureState.Idle)
     private val videoRecordingState = MutableStateFlow<VideoRecordingState>(VideoRecordingState.Idle)
