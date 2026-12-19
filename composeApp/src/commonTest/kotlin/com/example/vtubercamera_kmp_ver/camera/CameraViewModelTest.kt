@@ -38,6 +38,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 /**
  * Unit test stubs for [CameraViewModel] state-machine logic.
@@ -540,9 +541,27 @@ class CameraViewModelTest {
         viewModel.onFaceTrackingFrameChanged(frame)
         advanceUntilIdle()
 
-        val avatarState = viewModel.uiState.value.avatarRender
+        val avatarState = viewModel.avatarRenderState.value
         assertEquals(AvatarTrackingStatus.Tracking, avatarState.trackingStatus)
         assertEquals(100L, avatarState.sourceTimestampMillis)
+    }
+
+    // 毎フレームの描画状態は avatarRenderState だけを更新し、画面全体の uiState は変えない。
+    @Test
+    fun onFaceTrackingFrameChanged_updatesAvatarRenderStateWithoutChangingUiState() = runTest {
+        val viewModel = CameraViewModel(
+            cameraRepository = FakeCameraRepository(),
+            permissionRepository = FakePermissionRepository(PermissionState.Unknown),
+            settingsPlatform = FakeCameraSettingsPlatform().platform,
+        )
+        advanceUntilIdle()
+        val uiStateBeforeFrame = viewModel.uiState.value
+
+        viewModel.onFaceTrackingFrameChanged(createFaceFrame(timestampMillis = 500L, trackingConfidence = 0.9f))
+        advanceUntilIdle()
+
+        assertEquals(AvatarTrackingStatus.Tracking, viewModel.avatarRenderState.value.trackingStatus)
+        assertSame(uiStateBeforeFrame, viewModel.uiState.value)
     }
 
     @Test
@@ -560,7 +579,7 @@ class CameraViewModelTest {
 
         assertEquals(
             AvatarTrackingStatus.NotTracked,
-            viewModel.uiState.value.avatarRender.trackingStatus,
+            viewModel.avatarRenderState.value.trackingStatus,
         )
     }
 
@@ -591,7 +610,7 @@ class CameraViewModelTest {
         viewModel.onFaceTrackingFrameChanged(lowConfidenceFrame)
         advanceUntilIdle()
 
-        val avatarState = viewModel.uiState.value.avatarRender
+        val avatarState = viewModel.avatarRenderState.value
         assertEquals(AvatarTrackingStatus.Lost, avatarState.trackingStatus)
         assertEquals(0.2f, avatarState.trackingConfidence)
         assertEquals(201L, avatarState.sourceTimestampMillis)
@@ -617,19 +636,19 @@ class CameraViewModelTest {
 
         viewModel.onFaceTrackingFrameChanged(firstFrame)
         advanceUntilIdle()
-        val trackedState = viewModel.uiState.value.avatarRender
+        val trackedState = viewModel.avatarRenderState.value
         assertEquals(AvatarTrackingStatus.Tracking, trackedState.trackingStatus)
         assertEquals(300L, trackedState.sourceTimestampMillis)
 
         viewModel.onFaceTrackingFrameChanged(secondFrame)
         advanceUntilIdle()
-        val lostState = viewModel.uiState.value.avatarRender
+        val lostState = viewModel.avatarRenderState.value
         assertEquals(AvatarTrackingStatus.Lost, lostState.trackingStatus)
         assertEquals(301L, lostState.sourceTimestampMillis)
 
         viewModel.onFaceTrackingFrameChanged(null)
         advanceUntilIdle()
-        val notTrackedState = viewModel.uiState.value.avatarRender
+        val notTrackedState = viewModel.avatarRenderState.value
         assertEquals(AvatarTrackingStatus.NotTracked, notTrackedState.trackingStatus)
         assertEquals(301L, notTrackedState.sourceTimestampMillis)
     }

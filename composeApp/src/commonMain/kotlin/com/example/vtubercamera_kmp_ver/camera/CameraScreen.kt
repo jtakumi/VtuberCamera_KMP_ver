@@ -76,6 +76,7 @@ import com.example.vtubercamera_kmp_ver.theme.LiquidGlassCornerStyle
 import com.example.vtubercamera_kmp_ver.theme.LiquidGlassSurface
 import com.example.vtubercamera_kmp_ver.theme.spacing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import vtubercamera_kmp_ver.composeapp.generated.resources.Res
@@ -166,7 +167,7 @@ fun CameraRoute(
             photoCapture = uiState.photoCapture,
             captureMode = uiState.captureMode.mode,
             videoRecording = uiState.videoRecording,
-            avatarRender = uiState.avatarRender,
+            avatarRenderState = cameraViewModel.avatarRenderState,
             avatarSelection = uiState.avatarSelection.avatarSelection,
             filePickerErrorMessageRes = uiState.avatarSelection.filePickerErrorMessageRes,
             avatarScale = uiState.avatarScale.currentAvatarScale,
@@ -222,7 +223,7 @@ fun CameraScreen(
     photoCapture: PhotoCaptureState,
     captureMode: CameraCaptureMode,
     videoRecording: VideoRecordingState,
-    avatarRender: AvatarRenderState,
+    avatarRenderState: StateFlow<AvatarRenderState>,
     avatarSelection: AvatarSelectionData?,
     filePickerErrorMessageRes: StringResource?,
     avatarScale: Float,
@@ -293,7 +294,7 @@ fun CameraScreen(
                 settings = settings,
                 settingsActions = settingsActions,
                 avatarSelection = avatarSelection,
-                avatarRenderState = avatarRender,
+                avatarRenderState = avatarRenderState,
                 avatarScale = avatarScale,
                 avatarOffset = avatarOffset,
                 pinchTarget = pinchTarget,
@@ -370,7 +371,7 @@ private fun CameraPreviewState(
     settings: CameraSettingsUiState,
     settingsActions: CameraSettingsActions,
     avatarSelection: AvatarSelectionData?,
-    avatarRenderState: AvatarRenderState,
+    avatarRenderState: StateFlow<AvatarRenderState>,
     avatarScale: Float,
     avatarOffset: AvatarOffset,
     pinchTarget: PinchGestureTarget,
@@ -648,7 +649,7 @@ private fun CameraBackgroundLayer(
 private fun BoxScope.CameraRendererLayer(
     avatarSelection: AvatarSelectionData?,
     avatarPreview: AvatarPreviewData?,
-    avatarRenderState: AvatarRenderState,
+    avatarRenderState: StateFlow<AvatarRenderState>,
     avatarScale: Float,
     avatarOffset: AvatarOffset,
     backgroundMode: CameraBackgroundMode,
@@ -658,11 +659,13 @@ private fun BoxScope.CameraRendererLayer(
 ) {
     // renderer host は avatar 選択済みのときだけ差し込む。
     if (avatarSelection != null && avatarPreview != null) {
+        // 毎フレーム変わる描画状態はこのレイヤーでだけ読み、画面全体を再コンポーズしない。
+        val currentAvatarRenderState by avatarRenderState.collectAsStateWithLifecycle()
         rendererHost(
             RendererHostSlotState(
                 avatarSelection = avatarSelection,
                 avatarPreview = avatarPreview,
-                avatarRenderState = avatarRenderState,
+                avatarRenderState = currentAvatarRenderState,
                 avatarScale = avatarScale,
                 avatarOffset = avatarOffset,
                 backgroundMode = backgroundMode,

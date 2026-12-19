@@ -1,6 +1,5 @@
 package com.example.vtubercamera_kmp_ver.camera
 
-import com.example.vtubercamera_kmp_ver.avatar.state.AvatarRenderState
 import com.example.vtubercamera_kmp_ver.camera.avatar.AvatarPositionUiState
 import com.example.vtubercamera_kmp_ver.camera.avatar.AvatarScaleUiState
 import com.example.vtubercamera_kmp_ver.camera.avatar.AvatarSelectionUiState
@@ -20,7 +19,6 @@ data class CameraUiState(
     val photoCapture: PhotoCaptureState = PhotoCaptureState.Idle,
     val captureMode: CameraCaptureModeUiState = CameraCaptureModeUiState(),
     val videoRecording: VideoRecordingState = VideoRecordingState.Idle,
-    val avatarRender: AvatarRenderState = AvatarRenderState.Neutral,
     val avatarSelection: AvatarSelectionUiState = AvatarSelectionUiState(),
     val avatarScale: AvatarScaleUiState = AvatarScaleUiState(),
     val avatarPosition: AvatarPositionUiState = AvatarPositionUiState(),
