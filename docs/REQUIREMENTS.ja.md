@@ -62,6 +62,7 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 - `CameraUiState` は `session` / `permission` / `zoom` / `photoCapture` / `captureMode` / `videoRecording` / `avatarSelection` / `uiVisibility` などの sub-state を束ねた composite とし、`CameraViewModel` が `StateFlow<CameraUiState>` として公開する。
 - 顔トラッキングに合わせて毎フレーム変わる `AvatarRenderState` は `CameraUiState` に含めず、`CameraViewModel.avatarRenderState` として別の `StateFlow` で公開する。購読するのはアバターの描画レイヤーだけとし、画面全体の再コンポーズを避ける。
 - プラットフォーム差分は `CameraRepository` / `PermissionRepository` インターフェース（共有定義）の platform 実装で吸収する。
+- プレビュー View からデータ層への通知（プレビュー開始・失敗、ズーム、撮影や録画の部品の準備）は `CameraRepository` に含めず、`CameraPlatformBridge`（共通）と、それを広げた `AndroidCameraPlatformBridge` / `IOSCameraPlatformBridge` で受ける。ViewModel は `CameraRepository` だけを、プレビュー View は `CameraPlatformBridge` だけを受け取る。
 
 ### 3.2 モジュール構成
 
