@@ -59,7 +59,8 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
   - `FaceTrackingPresenter` (`camera/facetracking`): face tracking 結果の UI / レンダラー向け変換
   - `AvatarSelectionController` (`camera/avatar`): アバターファイル選択結果とアセット寿命の管理
   - `CameraUiVisibilityController` (`camera/uivisibility`): 操作 UI を隠す UI 非表示モードの ON / OFF
-- `CameraUiState` は `session` / `permission` / `zoom` / `photoCapture` / `captureMode` / `videoRecording` / `faceTracking` / `avatarRender` / `avatarSelection` / `uiVisibility` の sub-state を束ねた composite とし、`CameraViewModel` が単一の `StateFlow<CameraUiState>` として公開する。
+- `CameraUiState` は `session` / `permission` / `zoom` / `photoCapture` / `captureMode` / `videoRecording` / `avatarSelection` / `uiVisibility` などの sub-state を束ねた composite とし、`CameraViewModel` が `StateFlow<CameraUiState>` として公開する。
+- 顔トラッキングに合わせて毎フレーム変わる `AvatarRenderState` は `CameraUiState` に含めず、`CameraViewModel.avatarRenderState` として別の `StateFlow` で公開する。購読するのはアバターの描画レイヤーだけとし、画面全体の再コンポーズを避ける。
 - プラットフォーム差分は `CameraRepository` / `PermissionRepository` インターフェース（共有定義）の platform 実装で吸収する。
 
 ### 3.2 モジュール構成
