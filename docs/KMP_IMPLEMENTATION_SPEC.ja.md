@@ -81,7 +81,7 @@
 
 ## 3.1 CameraViewModel の責務分割
 
-`CameraViewModel` は肥大化を避けるため、ドメインごとの controller / presenter へ責務を委譲する薄い coordinator として実装する。`CameraScreen` から見た公開 API（11 個のコールバックと単一の `uiState: StateFlow<CameraUiState>`）は変更せず、内部のみを分割している。
+`CameraViewModel` は肥大化を避けるため、ドメインごとの controller / presenter へ責務を委譲する薄い coordinator として実装する。`CameraScreen` から見た公開 API は、11 個のコールバックと `uiState: StateFlow<CameraUiState>`、それに毎フレーム変わるアバターの描画状態だけを分けた `avatarRenderState: StateFlow<AvatarRenderState>` の 2 本の状態で、内部はドメインごとに分割している。`avatarRenderState` はアバターの描画レイヤーだけが購読し、顔トラッキングのたびに画面全体が再コンポーズされないようにしている。
 
 - **CameraSessionController** (`camera/session`): プレビュー開始 / 再試行と `observePreviewState()` による repository state 同期を担う。依存は `CameraRepository`。
 - **CameraPermissionCoordinator** (`camera/permission`): 権限の確認・要求・状態反映を担う。`PermissionChange`（`GrantedEntered` / `GrantedRefreshed` / `DeniedReceived` / `UnknownReceived`）を発行し、`CameraViewModel` が session 側のエフェクトへ wiring する。依存は `PermissionRepository`。
@@ -90,7 +90,7 @@
 - **AvatarSelectionController** (`camera/avatar`): ファイル選択結果の反映、`AvatarAssetStore` 上のアセット寿命管理、読み込み失敗時の選択解除を担う。
 - **CameraUiVisibilityController** (`camera/uivisibility`): 操作 UI を隠す UI 非表示モードの ON / OFF（`onHideUi` / `onShowUi`）を担う。
 
-`CameraUiState` はこれらに対応する sub-state（`session` / `permission` / `zoom` / `faceTracking` / `avatarRender` / `avatarSelection` / `uiVisibility`）を束ねる composite として再構成している。各 controller は自前の `StateFlow` を持ち、`CameraViewModel` がそれらを `uiState` へ同期合成する。ドメイン横断の唯一の結線点は「権限が Granted へ遷移した際に session のプレビュー開始を起動する」箇所で、`CameraViewModel.applyPermissionChange()` に集約している。
+`CameraUiState` はこれらに対応する sub-state（`session` / `permission` / `zoom` / `avatarSelection` / `uiVisibility` など）を束ねる composite として再構成している。各 controller は自前の `StateFlow` を持ち、`CameraViewModel` がそれらを `uiState` へ同期合成する。ドメイン横断の唯一の結線点は「権限が Granted へ遷移した際に session のプレビュー開始を起動する」箇所で、`CameraViewModel.applyPermissionChange()` に集約している。
 
 ## 4. ドキュメント更新ルール
 
