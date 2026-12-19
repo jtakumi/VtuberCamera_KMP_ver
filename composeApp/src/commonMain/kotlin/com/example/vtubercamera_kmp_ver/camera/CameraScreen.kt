@@ -160,7 +160,7 @@ fun CameraRoute(
         LocalStoredMediaReader provides repositories.settingsPlatform.settingsRepository,
     ) {
         CameraScreen(
-            cameraRepository = repositories.cameraRepository,
+            platformBridge = repositories.platformBridge,
             session = uiState.session,
             permission = uiState.permission,
             zoom = uiState.zoom,
@@ -216,7 +216,7 @@ fun CameraRoute(
  */
 @Composable
 fun CameraScreen(
-    cameraRepository: CameraRepository,
+    platformBridge: CameraPlatformBridge,
     session: CameraSessionUiState,
     permission: CameraPermissionUiState,
     zoom: CameraZoomUiState,
@@ -287,7 +287,7 @@ fun CameraScreen(
             )
 
             permission.permissionState == PermissionState.Granted -> CameraPreviewState(
-                cameraRepository = cameraRepository,
+                platformBridge = platformBridge,
                 lensFacing = session.lensFacing,
                 zoomScale = zoom.currentCameraZoomRatio,
                 backgroundMode = backgroundMode,
@@ -364,7 +364,7 @@ private const val CAMERA_CONTROLS_LAYER_Z_INDEX = 3f
 
 @Composable
 private fun CameraPreviewState(
-    cameraRepository: CameraRepository,
+    platformBridge: CameraPlatformBridge,
     lensFacing: CameraLensFacing,
     zoomScale: Float,
     backgroundMode: CameraBackgroundMode,
@@ -415,7 +415,7 @@ private fun CameraPreviewState(
             },
     ) {
         CameraBackgroundLayer(
-            cameraRepository = cameraRepository,
+            platformBridge = platformBridge,
             lensFacing = lensFacing,
             zoomScale = DEFAULT_CAMERA_ZOOM_SCALE,
             backgroundMode = backgroundMode,
@@ -594,7 +594,7 @@ private fun Modifier.stopRecordingOnTap(
  */
 @Composable
 private fun CameraBackgroundLayer(
-    cameraRepository: CameraRepository,
+    platformBridge: CameraPlatformBridge,
     lensFacing: CameraLensFacing,
     zoomScale: Float,
     backgroundMode: CameraBackgroundMode,
@@ -616,7 +616,7 @@ private fun CameraBackgroundLayer(
                     scaleX = zoomScale
                     scaleY = zoomScale
                 },
-            cameraRepository = cameraRepository,
+            platformBridge = platformBridge,
             lensFacing = lensFacing,
             backgroundMode = backgroundMode,
             backgroundImage = backgroundImage,
