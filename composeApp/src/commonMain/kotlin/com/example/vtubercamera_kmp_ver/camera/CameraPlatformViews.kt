@@ -14,7 +14,7 @@ import org.jetbrains.compose.resources.StringResource
 @Composable
 expect fun CameraPreviewHost(
     modifier: Modifier = Modifier,
-    cameraRepository: CameraRepository,
+    platformBridge: CameraPlatformBridge,
     lensFacing: CameraLensFacing,
     backgroundMode: CameraBackgroundMode,
     backgroundImage: BackgroundImageSettings,
