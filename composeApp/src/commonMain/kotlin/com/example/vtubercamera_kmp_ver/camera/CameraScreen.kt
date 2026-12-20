@@ -138,6 +138,26 @@ fun CameraRoute(
             onDismissMessage = cameraViewModel::onDismissSettingsMessage,
         )
     }
+    val screenActions = remember(cameraViewModel, filePickerLauncher) {
+        CameraScreenActions(
+            onRequestPermission = cameraViewModel::onRequestPermission,
+            onRetryPreview = cameraViewModel::onRetryPreview,
+            onOpenFilePicker = filePickerLauncher.launch,
+            onDismissFilePickerError = cameraViewModel::onDismissFilePickerError,
+            onAvatarRenderLoadFailed = cameraViewModel::onAvatarRenderLoadFailed,
+            onFaceTrackingFrameChanged = cameraViewModel::onFaceTrackingFrameChanged,
+            onLensFacingChanged = cameraViewModel::onLensFacingChanged,
+            onCameraZoomChanged = cameraViewModel::onCameraZoomChanged,
+            onAvatarScaleChanged = cameraViewModel::onAvatarScaleChanged,
+            onAvatarDragged = cameraViewModel::onAvatarDragged,
+            onToggleBackgroundMode = cameraViewModel::onToggleBackgroundMode,
+            onHideUi = cameraViewModel::onHideUi,
+            onShowUi = cameraViewModel::onShowUi,
+            onCapturePhoto = cameraViewModel::onCapturePhoto,
+            onToggleCaptureMode = cameraViewModel::onToggleCaptureMode,
+            onToggleVideoRecording = cameraViewModel::onToggleVideoRecording,
+        )
+    }
     val uiState by cameraViewModel.uiState.collectAsStateWithLifecycle()
 
     // 設定画面で流している BGM が、アプリを離れた後も鳴り続けないようにする。
@@ -177,22 +197,7 @@ fun CameraRoute(
             settingsActions = settingsActions,
             pinchTarget = uiState.effectivePinchTarget,
             isUiHidden = uiState.uiVisibility.isHidden,
-            onRequestPermission = cameraViewModel::onRequestPermission,
-            onRetryPreview = cameraViewModel::onRetryPreview,
-            onOpenFilePicker = filePickerLauncher.launch,
-            onDismissFilePickerError = cameraViewModel::onDismissFilePickerError,
-            onAvatarRenderLoadFailed = cameraViewModel::onAvatarRenderLoadFailed,
-            onFaceTrackingFrameChanged = cameraViewModel::onFaceTrackingFrameChanged,
-            onLensFacingChanged = cameraViewModel::onLensFacingChanged,
-            onCameraZoomChanged = cameraViewModel::onCameraZoomChanged,
-            onAvatarScaleChanged = cameraViewModel::onAvatarScaleChanged,
-            onAvatarDragged = cameraViewModel::onAvatarDragged,
-            onToggleBackgroundMode = cameraViewModel::onToggleBackgroundMode,
-            onHideUi = cameraViewModel::onHideUi,
-            onShowUi = cameraViewModel::onShowUi,
-            onCapturePhoto = cameraViewModel::onCapturePhoto,
-            onToggleCaptureMode = cameraViewModel::onToggleCaptureMode,
-            onToggleVideoRecording = cameraViewModel::onToggleVideoRecording,
+            actions = screenActions,
             modifier = modifier,
             rendererHost = rendererHost,
         )
@@ -203,13 +208,14 @@ fun CameraRoute(
  * 共有 camera screen を描画し、必要に応じて renderer layer へ custom renderer host を注入する。
  *
  * [isUiHidden] が true のあいだは UI 非表示モードとして操作 UI を描かない。このとき画面のどこを
- * タップしても [onShowUi] が呼ばれて操作 UI へ戻れる。[onHideUi] は操作 UI 上の非表示ボタンから呼ばれる。
+ * タップしても [CameraScreenActions.onShowUi] が呼ばれて操作 UI へ戻れる。[CameraScreenActions.onHideUi] は
+ * 操作 UI 上の非表示ボタンから呼ばれる。
  *
  * 動画の録画は画面そのものを撮るため、[videoRecording] が進行中のあいだは [isUiHidden] によらず操作 UI を
- * 描かず、映像へ映り込まないようにする。このとき画面タップは録画の停止（[onToggleVideoRecording]）になる。
+ * 描かず、映像へ映り込まないようにする。このとき画面タップは録画の停止（[CameraScreenActions.onToggleVideoRecording]）になる。
  *
  * 設定画面は操作 UI の設定ボタンから開く。[settings] は設定画面と背景画像の描画に使う設定の状態で、
- * 設定画面の操作は [settingsActions] を通じて伝える。
+ * 設定画面の操作は [settingsActions] を通じて伝える。カメラ画面そのものの操作は [actions] にまとめて渡す。
  *
  * @param rendererHost custom renderer slot の実装。既定値は [defaultCameraRendererHost] で、
  * 現在の overlay ベースの avatar body 表示を維持する。
@@ -233,22 +239,7 @@ fun CameraScreen(
     settingsActions: CameraSettingsActions,
     pinchTarget: PinchGestureTarget,
     isUiHidden: Boolean,
-    onRequestPermission: () -> Unit,
-    onRetryPreview: () -> Unit,
-    onOpenFilePicker: () -> Unit,
-    onDismissFilePickerError: () -> Unit,
-    onAvatarRenderLoadFailed: (AvatarAssetHandle, StringResource) -> Unit,
-    onFaceTrackingFrameChanged: (NormalizedFaceFrame?) -> Unit,
-    onLensFacingChanged: (CameraLensFacing) -> Unit,
-    onCameraZoomChanged: (Float) -> Unit,
-    onAvatarScaleChanged: (Float) -> Unit,
-    onAvatarDragged: (deltaX: Float, deltaY: Float) -> Unit,
-    onToggleBackgroundMode: () -> Unit,
-    onHideUi: () -> Unit,
-    onShowUi: () -> Unit,
-    onCapturePhoto: () -> Unit,
-    onToggleCaptureMode: () -> Unit,
-    onToggleVideoRecording: () -> Unit,
+    actions: CameraScreenActions,
     modifier: Modifier = Modifier,
     rendererHost: CameraRendererHost = defaultCameraRendererHost,
 ) {
@@ -276,13 +267,13 @@ fun CameraScreen(
         when {
             permission.permissionState == PermissionState.Unknown -> LoadingState(glass)
             permission.permissionState == PermissionState.Denied -> PermissionDeniedState(
-                onRequestPermission = onRequestPermission,
+                onRequestPermission = actions.onRequestPermission,
                 glass = glass,
             )
 
             previewError != null -> CameraErrorState(
                 error = previewError.error,
-                onRetryPreview = onRetryPreview,
+                onRetryPreview = actions.onRetryPreview,
                 glass = glass,
             )
 
@@ -304,19 +295,7 @@ fun CameraScreen(
                 videoRecording = videoRecording,
                 isUiHidden = isUiHidden,
                 rendererHost = rendererHost,
-                onOpenFilePicker = onOpenFilePicker,
-                onAvatarRenderLoadFailed = onAvatarRenderLoadFailed,
-                onFaceTrackingFrameChanged = onFaceTrackingFrameChanged,
-                onLensFacingChanged = onLensFacingChanged,
-                onCameraZoomChanged = onCameraZoomChanged,
-                onAvatarScaleChanged = onAvatarScaleChanged,
-                onAvatarDragged = onAvatarDragged,
-                onToggleBackgroundMode = onToggleBackgroundMode,
-                onHideUi = onHideUi,
-                onShowUi = onShowUi,
-                onCapturePhoto = onCapturePhoto,
-                onToggleCaptureMode = onToggleCaptureMode,
-                onToggleVideoRecording = onToggleVideoRecording,
+                actions = actions,
             )
 
             else -> LoadingState(glass)
@@ -340,7 +319,7 @@ fun CameraScreen(
 
         filePickerErrorMessageRes?.let { messageRes ->
             GlassErrorDialog(
-                onDismissRequest = onDismissFilePickerError,
+                onDismissRequest = actions.onDismissFilePickerError,
                 title = stringResource(Res.string.avatar_error_dialog_title),
                 message = stringResource(messageRes),
                 confirmLabel = stringResource(Res.string.avatar_error_dialog_confirm),
@@ -381,19 +360,7 @@ private fun CameraPreviewState(
     videoRecording: VideoRecordingState,
     isUiHidden: Boolean,
     rendererHost: CameraRendererHost,
-    onOpenFilePicker: () -> Unit,
-    onAvatarRenderLoadFailed: (AvatarAssetHandle, StringResource) -> Unit,
-    onFaceTrackingFrameChanged: (NormalizedFaceFrame?) -> Unit,
-    onLensFacingChanged: (CameraLensFacing) -> Unit,
-    onCameraZoomChanged: (Float) -> Unit,
-    onAvatarScaleChanged: (Float) -> Unit,
-    onAvatarDragged: (deltaX: Float, deltaY: Float) -> Unit,
-    onToggleBackgroundMode: () -> Unit,
-    onHideUi: () -> Unit,
-    onShowUi: () -> Unit,
-    onCapturePhoto: () -> Unit,
-    onToggleCaptureMode: () -> Unit,
-    onToggleVideoRecording: () -> Unit,
+    actions: CameraScreenActions,
 ) {
     val avatarPreview = avatarSelection?.preview
     val showUiActionLabel = stringResource(Res.string.camera_ui_show_action)
@@ -421,8 +388,8 @@ private fun CameraPreviewState(
             backgroundMode = backgroundMode,
             backgroundImage = settings.settings.backgroundImage,
             captureMode = captureMode,
-            onFaceTrackingFrameChanged = onFaceTrackingFrameChanged,
-            onLensFacingChanged = onLensFacingChanged,
+            onFaceTrackingFrameChanged = actions.onFaceTrackingFrameChanged,
+            onLensFacingChanged = actions.onLensFacingChanged,
             modifier = Modifier.zIndex(CAMERA_BACKGROUND_LAYER_Z_INDEX),
         )
         CameraRendererLayer(
@@ -433,7 +400,7 @@ private fun CameraPreviewState(
             avatarOffset = avatarOffset,
             backgroundMode = backgroundMode,
             isBackgroundImageActive = settings.settings.backgroundImage.image != null,
-            onAvatarRenderLoadFailed = onAvatarRenderLoadFailed,
+            onAvatarRenderLoadFailed = actions.onAvatarRenderLoadFailed,
             rendererHost = rendererHost,
         )
         // ピンチジェスチャーを検出する透明オーバーレイ。ボタンより下に配置して操作を妨げない。
@@ -449,11 +416,11 @@ private fun CameraPreviewState(
                         // 録画中は画面タップが停止操作になる。UI の再表示は録画の終了後に任せる。
                         isRecordingInProgress -> Modifier.stopRecordingOnTap(
                             label = stopRecordingActionLabel,
-                            onStopRecording = onToggleVideoRecording,
+                            onStopRecording = actions.onToggleVideoRecording,
                         )
                         isUiHidden -> Modifier.revealUiOnTap(
                             label = showUiActionLabel,
-                            onShowUi = onShowUi,
+                            onShowUi = actions.onShowUi,
                         )
                         else -> Modifier
                     },
@@ -462,13 +429,13 @@ private fun CameraPreviewState(
                     val canDragAvatar = avatarSelection != null
                     detectTransformGestures { _, pan, zoomChange, _ ->
                         when (pinchTarget) {
-                            PinchGestureTarget.CameraZoom -> onCameraZoomChanged(zoomChange)
-                            PinchGestureTarget.AvatarScale -> onAvatarScaleChanged(zoomChange)
+                            PinchGestureTarget.CameraZoom -> actions.onCameraZoomChanged(zoomChange)
+                            PinchGestureTarget.AvatarScale -> actions.onAvatarScaleChanged(zoomChange)
                         }
                         // ドラッグはピンチ対象に関わらずアバターの移動に使う。移動量はピクセルのままだと
                         // 画面サイズに依存するため、レイヤーの幅・高さに対する割合へ直して渡す。
                         if (canDragAvatar && size.width > 0 && size.height > 0) {
-                            onAvatarDragged(pan.x / size.width, pan.y / size.height)
+                            actions.onAvatarDragged(pan.x / size.width, pan.y / size.height)
                         }
                     }
                 },
@@ -482,15 +449,15 @@ private fun CameraPreviewState(
                 pinchTarget = pinchTarget,
                 canTogglePinchTarget = avatarSelection != null,
                 backgroundMode = backgroundMode,
-                onToggleBackgroundMode = onToggleBackgroundMode,
-                onHideUi = onHideUi,
-                onOpenFilePicker = onOpenFilePicker,
+                onToggleBackgroundMode = actions.onToggleBackgroundMode,
+                onHideUi = actions.onHideUi,
+                onOpenFilePicker = actions.onOpenFilePicker,
                 onOpenSettings = { isSettingsOpen = true },
-                onCapturePhoto = onCapturePhoto,
+                onCapturePhoto = actions.onCapturePhoto,
                 isCapturingPhoto = photoCapture == PhotoCaptureState.Capturing,
                 captureMode = captureMode,
-                onToggleCaptureMode = onToggleCaptureMode,
-                onToggleVideoRecording = onToggleVideoRecording,
+                onToggleCaptureMode = actions.onToggleCaptureMode,
+                onToggleVideoRecording = actions.onToggleVideoRecording,
                 glass = glass,
             )
             if (isSettingsOpen) {
