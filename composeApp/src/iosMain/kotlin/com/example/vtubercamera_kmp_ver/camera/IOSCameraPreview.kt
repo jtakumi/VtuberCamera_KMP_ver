@@ -203,7 +203,7 @@ actual fun rememberFilePickerLauncher(onFilePicked: (FilePickerResult) -> Unit):
 // Compose 上に iOS カメラプレビューを表示し、レンズ切り替えと開始停止を管理する。
 actual fun CameraPreviewHost(
     modifier: Modifier,
-    cameraRepository: CameraRepository,
+    platformBridge: CameraPlatformBridge,
     lensFacing: CameraLensFacing,
     backgroundMode: CameraBackgroundMode,
     backgroundImage: BackgroundImageSettings,
@@ -212,6 +212,7 @@ actual fun CameraPreviewHost(
     onLensFacingChanged: (CameraLensFacing) -> Unit,
     onFaceTrackingFrameChanged: (NormalizedFaceFrame?) -> Unit,
 ) {
+    val bridge = remember(platformBridge) { platformBridge.requireIosBridge() }
     val sessionManager = remember { IOSCameraSessionManager() }
     val faceTrackingSessionManager = remember { IOSFaceTrackingSessionManager() }
     val previewView = remember { CameraPreviewContainerView() }
@@ -291,10 +292,10 @@ actual fun CameraPreviewHost(
                     }
                     // 顔追跡中は AVCaptureSession を止めているため、AVCapturePhotoOutput 側の capturer や
                     // zoom 制御を登録し直してはいけない。ARKit の snapshot 撮影を使い続ける。
-                    (cameraRepository as? IOSCameraRepository)?.onPlatformCameraControlReady(
+                    bridge.onPlatformCameraControlReady(
                         if (usesFaceTracking) null else sessionManager.cameraControl(),
                     )
-                    (cameraRepository as? IOSCameraRepository)?.onPlatformPhotoCapturerReady(
+                    bridge.onPlatformPhotoCapturerReady(
                         if (usesFaceTracking) {
                             faceTrackingSessionManager.photoCapturer { photo, onComposed ->
                                 photoComposer.value(photo, onComposed)
@@ -305,11 +306,11 @@ actual fun CameraPreviewHost(
                             }
                         },
                     )
-                    cameraRepository.onPlatformPreviewStarted(resolvedLens)
+                    bridge.onPlatformPreviewStarted(resolvedLens)
                 } else {
-                    (cameraRepository as? IOSCameraRepository)?.onPlatformCameraControlReady(null)
-                    (cameraRepository as? IOSCameraRepository)?.onPlatformPhotoCapturerReady(null)
-                    cameraRepository.onPlatformPreviewError(
+                    bridge.onPlatformCameraControlReady(null)
+                    bridge.onPlatformPhotoCapturerReady(null)
+                    bridge.onPlatformPreviewError(
                         lensFacing = resolvedLens,
                         error = CameraError.PreviewInitializationFailed,
                     )
@@ -321,8 +322,8 @@ actual fun CameraPreviewHost(
             faceTrackingSessionManager.stopPreview()
             sessionManager.stopPreview {
                 if (!isDisposed) {
-                    (cameraRepository as? IOSCameraRepository)?.onPlatformCameraControlReady(null)
-                    (cameraRepository as? IOSCameraRepository)?.onPlatformPhotoCapturerReady(
+                    bridge.onPlatformCameraControlReady(null)
+                    bridge.onPlatformPhotoCapturerReady(
                         faceTrackingSessionManager.photoCapturer { photo, onComposed ->
                             photoComposer.value(photo, onComposed)
                         },
@@ -348,17 +349,17 @@ actual fun CameraPreviewHost(
             isDisposed = true
             faceTrackingSessionManager.stopPreview()
             sessionManager.stopPreview()
-            (cameraRepository as? IOSCameraRepository)?.onPlatformPhotoCapturerReady(null)
+            bridge.onPlatformPhotoCapturerReady(null)
             currentOnFaceTrackingFrameChanged.value(null)
         }
     }
 
     // 画面録画はカメラセッションや face tracking と独立した ReplayKit なので、プレビュー構成を
     // 切り替えても使い続けられるよう、画面が存在する間だけ 1 度登録する。
-    DisposableEffect(cameraRepository) {
-        (cameraRepository as? IOSCameraRepository)?.onPlatformVideoRecorderReady(IOSScreenVideoRecorder())
+    DisposableEffect(bridge) {
+        bridge.onPlatformVideoRecorderReady(IOSScreenVideoRecorder())
         onDispose {
-            (cameraRepository as? IOSCameraRepository)?.onPlatformVideoRecorderReady(null)
+            bridge.onPlatformVideoRecorderReady(null)
         }
     }
 }
@@ -949,11 +950,14 @@ actual fun rememberCameraRepositories(
     return remember(permissionController) {
         val previewState = kotlinx.coroutines.flow.MutableStateFlow<PreviewState>(PreviewState.Preparing)
         val settingsRepository = IOSCameraSettingsRepository()
+        val cameraRepository = IOSCameraRepository(
+            hasLens = { lensFacing -> cameraDevice(lensFacing.toDevicePosition()) != null },
+            previewState = previewState,
+        )
         CameraRepositories(
-            cameraRepository = IOSCameraRepository(
-                hasLens = { lensFacing -> cameraDevice(lensFacing.toDevicePosition()) != null },
-                previewState = previewState,
-            ),
+            // ViewModel 向けの口とプレビュー向けの口を、同じ repository が実装する。
+            cameraRepository = cameraRepository,
+            platformBridge = cameraRepository,
             permissionRepository = object : PermissionRepository {
                 // 現在の iOS カメラ権限状態を共通の PermissionState へ変換する。
                 private fun currentPermissionState(): PermissionState {

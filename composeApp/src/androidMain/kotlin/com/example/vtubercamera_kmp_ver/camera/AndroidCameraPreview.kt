@@ -173,7 +173,7 @@ actual fun rememberFilePickerLauncher(onFilePicked: (FilePickerResult) -> Unit):
 @ExperimentalCamera2Interop
 actual fun CameraPreviewHost(
     modifier: Modifier,
-    cameraRepository: CameraRepository,
+    platformBridge: CameraPlatformBridge,
     lensFacing: CameraLensFacing,
     backgroundMode: CameraBackgroundMode,
     backgroundImage: BackgroundImageSettings,
@@ -196,11 +196,12 @@ actual fun CameraPreviewHost(
         return
     }
 
+    val bridge = remember(platformBridge) { platformBridge.requireAndroidBridge() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     SideEffect {
-        (cameraRepository as? AndroidCameraRepository)?.onPlatformBackgroundModeChanged(backgroundMode)
-        (cameraRepository as? AndroidCameraRepository)?.onPlatformBackgroundImageChanged(backgroundImage)
+        bridge.onPlatformBackgroundModeChanged(backgroundMode)
+        bridge.onPlatformBackgroundImageChanged(backgroundImage)
     }
     val cameraProviderFuture = remember(context) { ProcessCameraProvider.getInstance(context) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -249,7 +250,7 @@ actual fun CameraPreviewHost(
                 val selector = resolvedLensFacing.toCameraSelector()
                 if (!cameraProvider.hasCameraSafely(selector)) {
                     cameraProvider.unbindAll()
-                    cameraRepository.onPlatformPreviewError(
+                    bridge.onPlatformPreviewError(
                         lensFacing = resolvedLensFacing,
                         error = CameraError.CameraUnavailable,
                     )
@@ -298,13 +299,12 @@ actual fun CameraPreviewHost(
                     imageCapture.targetRotation = rotation
                     analysis.targetRotation = rotation
                 }
-                // AndroidCameraRepositoryをこの時だけキャストする。nullなら実行しない
-                (cameraRepository as? AndroidCameraRepository)?.onPlatformCameraControlReady(camera.cameraControl)
-                (cameraRepository as? AndroidCameraRepository)?.onPlatformImageCaptureReady(imageCapture)
+                bridge.onPlatformCameraControlReady(camera.cameraControl)
+                bridge.onPlatformImageCaptureReady(imageCapture)
                 // 現在の倍率をLiveDataで監視する
                 val zoomLiveData = camera.cameraInfo.zoomState
                 val zoomObserver = Observer<ZoomState> { zoomState ->
-                    cameraRepository.onPlatformZoomStateChanged(
+                    bridge.onPlatformZoomStateChanged(
                         zoomUiState = CameraZoomUiState(
                             currentCameraZoomRatio = zoomState.zoomRatio ,
                             minCameraZoomRatio = zoomState.minZoomRatio ,
@@ -316,13 +316,13 @@ actual fun CameraPreviewHost(
 
                 (previewView.tag as? AndroidFaceTrackingAnalyzer)?.close()
                 previewView.tag = faceTrackingAnalyzer
-                cameraRepository.onPlatformPreviewStarted(resolvedLensFacing)
+                bridge.onPlatformPreviewStarted(resolvedLensFacing)
             }.onFailure {
                 (previewView.tag as? AndroidFaceTrackingAnalyzer)?.close()
                 previewView.tag = null
-                (cameraRepository as? AndroidCameraRepository)?.onPlatformImageCaptureReady(null)
+                bridge.onPlatformImageCaptureReady(null)
                 onFaceTrackingFrameChangedState.value(null)
-                cameraRepository.onPlatformPreviewError(
+                bridge.onPlatformPreviewError(
                     lensFacing = attemptedLensFacing,
                     error = CameraError.PreviewInitializationFailed,
                 )
@@ -341,25 +341,25 @@ actual fun CameraPreviewHost(
             if (cameraProviderFuture.isDone) {
                 cameraProviderFuture.get().unbindAll()
             }
-            (cameraRepository as? AndroidCameraRepository)?.onPlatformImageCaptureReady(null)
+            bridge.onPlatformImageCaptureReady(null)
         }
     }
 
     // 画面録画はカメラのバインドとは独立しているため、画面（ウィンドウ）が存在する間だけ登録する。
     val screenRecorderView = LocalView.current
-    DisposableEffect(cameraRepository, context, screenRecorderView) {
+    DisposableEffect(bridge, context, screenRecorderView) {
         val screenRecorder = AndroidScreenVideoRecorder(
             context = context,
             windowProvider = { screenRecorderView.context.findActivity()?.window },
             // 録画開始のたびに権限を確かめ、許可されていれば音声も録る。
             isMicrophonePermitted = { context.hasMicrophonePermission() },
             resolveMediaFile = { media ->
-                (cameraRepository as? AndroidCameraRepository)?.resolveStoredMediaFile(media)
+                bridge.resolveStoredMediaFile(media)
             },
         )
-        (cameraRepository as? AndroidCameraRepository)?.onPlatformVideoRecorderReady(screenRecorder)
+        bridge.onPlatformVideoRecorderReady(screenRecorder)
         onDispose {
-            (cameraRepository as? AndroidCameraRepository)?.onPlatformVideoRecorderReady(null)
+            bridge.onPlatformVideoRecorderReady(null)
         }
     }
 
@@ -596,11 +596,14 @@ private fun createMockCameraRepositories(): CameraRepositories {
             override suspend fun startVideoRecording(audioOptions: VideoRecordingAudioOptions): Result<Unit> =
                 Result.success(Unit)
             override suspend fun stopVideoRecording(): Result<String?> = Result.success(null)
+            override fun observeZoomState(): Flow<CameraZoomUiState> = emptyFlow()
+            override fun setZoomRatio(updatedZoomRatio: Float) {}
+        },
+        // プレビュー表示ではカメラを開かないため、通知は受け取っても何もしない。
+        platformBridge = object : CameraPlatformBridge {
             override fun onPlatformPreviewStarted(lensFacing: CameraLensFacing) {}
             override fun onPlatformPreviewError(lensFacing: CameraLensFacing, error: CameraError) {}
-            override fun observeZoomState(): Flow<CameraZoomUiState> = emptyFlow()
             override fun onPlatformZoomStateChanged(zoomUiState: CameraZoomUiState) {}
-            override fun setZoomRatio(updatedZoomRatio: Float) {}
         },
         permissionRepository = object : PermissionRepository {
             override suspend fun checkCameraPermission(): PermissionState = PermissionState.Granted
@@ -652,16 +655,19 @@ internal fun createCameraRepositories(
         settingsRepository = settingsRepository,
         bgmPlayer = AndroidBgmPlayer(resolveFile = settingsRepository::resolveMediaFile),
     )
+    val cameraRepository = AndroidCameraRepository(
+        cameraAvailabilityProvider = {
+            ProcessCameraProviderLensAvailability(cameraProviderFuture.await())
+        },
+        previewState = previewState,
+        photoOutputFactory = ::createTempFilePhotoOutput,
+        photoBitmapSaver = { bitmap -> savePhotoBitmapToGallery(context.contentResolver, bitmap) },
+        storedMediaFileResolver = settingsRepository::resolveMediaFile,
+    )
     return CameraRepositories(
-        cameraRepository = AndroidCameraRepository(
-            cameraAvailabilityProvider = {
-                ProcessCameraProviderLensAvailability(cameraProviderFuture.await())
-            },
-            previewState = previewState,
-            photoOutputFactory = ::createTempFilePhotoOutput,
-            photoBitmapSaver = { bitmap -> savePhotoBitmapToGallery(context.contentResolver, bitmap) },
-            storedMediaFileResolver = settingsRepository::resolveMediaFile,
-        ),
+        // ViewModel 向けの口とプレビュー向けの口を、同じ repository が実装する。
+        cameraRepository = cameraRepository,
+        platformBridge = cameraRepository,
         permissionRepository = object : PermissionRepository {
             override suspend fun checkCameraPermission(): PermissionState {
                 val currentController = permissionController()
