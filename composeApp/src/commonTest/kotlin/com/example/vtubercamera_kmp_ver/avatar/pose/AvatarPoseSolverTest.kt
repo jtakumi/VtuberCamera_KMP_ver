@@ -101,6 +101,31 @@ class AvatarPoseSolverTest {
         assertClose(1f, matrix[15])
     }
 
+    // 骨の回転行列は、骨ごとに混ぜた yaw・pitch・roll から作った行列と一致する。
+    @Test
+    fun writeBoneRotationMatrix_matchesMixedAngles() {
+        val rig = AvatarRigState(
+            headYawDegrees = 12f,
+            headPitchDegrees = 5f,
+            headRollDegrees = -7f,
+            bodySwayDegrees = 3f,
+            bodyLeanDegrees = -2f,
+        )
+        val weight = AvatarPoseBoneWeight("neck", rotationWeight = 0.18f, swayWeight = 0.32f)
+        val expected = FloatArray(AvatarPoseSolver.MATRIX_SIZE)
+        AvatarPoseSolver.writeRotationMatrix(
+            AvatarPoseSolver.boneYawDegrees(rig, weight),
+            AvatarPoseSolver.bonePitchDegrees(rig, weight),
+            AvatarPoseSolver.boneRollDegrees(rig, weight),
+            expected,
+        )
+        val actual = FloatArray(AvatarPoseSolver.MATRIX_SIZE)
+
+        AvatarPoseSolver.writeBoneRotationMatrix(rig, weight, actual)
+
+        expected.forEachIndexed { index, value -> assertClose(value, actual[index]) }
+    }
+
     private fun assertWeight(weight: AvatarPoseBoneWeight, rotation: Float, sway: Float) {
         assertClose(rotation, weight.rotationWeight)
         assertClose(sway, weight.swayWeight)
