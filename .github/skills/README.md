@@ -71,6 +71,18 @@ Android / iOS / KMPコードのパフォーマンスリスクを事前に検出�
 PR作成時または既存PR更新時に、changed files と diff から適切なラベルを導出して付与するスキル。
 `gh pr create` / `gh pr edit` を前提に、`dependencies` などの既存確認済みラベルと `android` / `ios` / `kmp` / `docs` / `ci` / `bot` などの候補ラベルを分けて整理し、実行コマンドまで組み立てる。
 
+### camerax
+Android 公式（android/skills）の CameraX スキル。上流から変更せずに取り込んでいる。
+CameraX の実装指針、ML Kit 解析の座標合わせとフロントカメラの反転、発熱対策などを扱う。
+
+### r8-analyzer
+Android 公式（android/skills）の R8 キープルール分析スキル。上流から変更せずに取り込んでいる。
+リリースビルドの R8 設定を調べ、広すぎる・重複したキープルールを見つけてアプリサイズの改善点を報告する。
+
+### play-policy-insights
+Android 公式（android/skills）の Google Play ポリシー監査スキル。上流から変更せずに取り込んでいる。
+権限、アカウント、データセーフティの 3 分野について、コードと Play の申告を照らし合わせた報告を作る。
+
 ---
 
 ## ZennText / .github/skills
