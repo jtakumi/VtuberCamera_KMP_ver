@@ -73,10 +73,9 @@ internal class AndroidAvatarRuntimeController private constructor(
         // 描画ループ内のためイテレータを確保しない index ベースで回す。
         for (index in poseBindings.indices) {
             val binding = poseBindings[index]
-            AvatarPoseSolver.writeRotationMatrix(
-                yawDegrees = AvatarPoseSolver.boneYawDegrees(mirroredRig, binding.weight),
-                pitchDegrees = AvatarPoseSolver.bonePitchDegrees(mirroredRig, binding.weight),
-                rollDegrees = AvatarPoseSolver.boneRollDegrees(mirroredRig, binding.weight),
+            AvatarPoseSolver.writeBoneRotationMatrix(
+                rig = mirroredRig,
+                weight = binding.weight,
                 destination = rotationScratch,
             )
             multiplyColumnMajor(
