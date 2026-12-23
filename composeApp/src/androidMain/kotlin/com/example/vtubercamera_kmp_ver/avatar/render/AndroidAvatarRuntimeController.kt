@@ -4,12 +4,12 @@ import android.util.Log
 import com.example.vtubercamera_kmp_ver.avatar.mapping.AvatarExpressionId
 import com.example.vtubercamera_kmp_ver.avatar.mapping.VrmSpecVersion
 import com.example.vtubercamera_kmp_ver.avatar.model.mirroredForAvatarRenderer
+import com.example.vtubercamera_kmp_ver.avatar.pose.AvatarPoseBoneWeight
+import com.example.vtubercamera_kmp_ver.avatar.pose.AvatarPoseSolver
 import com.example.vtubercamera_kmp_ver.avatar.state.AvatarRenderState
 import com.example.vtubercamera_kmp_ver.avatar.vrm.VrmRuntimeAssetDescriptor
 import com.google.android.filament.Engine
 import com.google.android.filament.gltfio.FilamentAsset
-import kotlin.math.cos
-import kotlin.math.sin
 
 internal class AndroidAvatarRuntimeController private constructor(
     private val engine: Engine,
@@ -73,13 +73,10 @@ internal class AndroidAvatarRuntimeController private constructor(
         // 描画ループ内のためイテレータを確保しない index ベースで回す。
         for (index in poseBindings.indices) {
             val binding = poseBindings[index]
-            writeRotationMatrix(
-                yawDegrees = mirroredRig.headYawDegrees * binding.rotationWeight +
-                    mirroredRig.bodySwayDegrees * binding.swayWeight,
-                pitchDegrees = mirroredRig.headPitchDegrees * binding.rotationWeight +
-                    mirroredRig.bodyLeanDegrees * binding.swayWeight,
-                rollDegrees = mirroredRig.headRollDegrees * binding.rotationWeight -
-                    mirroredRig.bodySwayDegrees * binding.swayWeight * 0.35f,
+            AvatarPoseSolver.writeRotationMatrix(
+                yawDegrees = AvatarPoseSolver.boneYawDegrees(mirroredRig, binding.weight),
+                pitchDegrees = AvatarPoseSolver.bonePitchDegrees(mirroredRig, binding.weight),
+                rollDegrees = AvatarPoseSolver.boneRollDegrees(mirroredRig, binding.weight),
                 destination = rotationScratch,
             )
             multiplyColumnMajor(
@@ -101,7 +98,7 @@ internal class AndroidAvatarRuntimeController private constructor(
         val transformManager = engine.transformManager
         for (index in armPoseBindings.indices) {
             val binding = armPoseBindings[index]
-            writeRotationMatrix(
+            AvatarPoseSolver.writeRotationMatrix(
                 yawDegrees = 0f,
                 pitchDegrees = 0f,
                 rollDegrees = binding.rollDegrees,
@@ -148,53 +145,11 @@ internal class AndroidAvatarRuntimeController private constructor(
         }
     }
 
-    /**
-     * yaw → pitch → roll の合成回転を column-major 行列として [destination] へ書き込む。
-     *
-     * 中間行列を組み立てて掛け合わせる代わりに積を展開しているため、呼び出しごとの確保が発生しない。
-     * [destination] は 16 要素すべてが上書きされるので、呼び出し側で初期化する必要はない。
-     */
-    private fun writeRotationMatrix(
-        yawDegrees: Float,
-        pitchDegrees: Float,
-        rollDegrees: Float,
-        destination: FloatArray,
-    ) {
-        val yaw = Math.toRadians(yawDegrees.toDouble())
-        val pitch = Math.toRadians(pitchDegrees.toDouble())
-        val roll = Math.toRadians(rollDegrees.toDouble())
-
-        val cy = cos(yaw).toFloat()
-        val sy = sin(yaw).toFloat()
-        val cp = cos(pitch).toFloat()
-        val sp = sin(pitch).toFloat()
-        val cr = cos(roll).toFloat()
-        val sr = sin(roll).toFloat()
-
-        destination[0] = cy * cr + sy * sp * sr
-        destination[1] = cp * sr
-        destination[2] = -sy * cr + cy * sp * sr
-        destination[3] = 0f
-        destination[4] = -cy * sr + sy * sp * cr
-        destination[5] = cp * cr
-        destination[6] = sy * sr + cy * sp * cr
-        destination[7] = 0f
-        destination[8] = sy * cp
-        destination[9] = -sp
-        destination[10] = cy * cp
-        destination[11] = 0f
-        destination[12] = 0f
-        destination[13] = 0f
-        destination[14] = 0f
-        destination[15] = 1f
-    }
-
     private data class PoseBinding(
         val boneName: String,
         val transformInstance: Int,
         val baseLocalTransform: FloatArray,
-        val rotationWeight: Float,
-        val swayWeight: Float,
+        val weight: AvatarPoseBoneWeight,
     ) {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -203,8 +158,7 @@ internal class AndroidAvatarRuntimeController private constructor(
             other as PoseBinding
 
             if (transformInstance != other.transformInstance) return false
-            if (rotationWeight != other.rotationWeight) return false
-            if (swayWeight != other.swayWeight) return false
+            if (weight != other.weight) return false
             if (boneName != other.boneName) return false
             if (!baseLocalTransform.contentEquals(other.baseLocalTransform)) return false
 
@@ -213,8 +167,7 @@ internal class AndroidAvatarRuntimeController private constructor(
 
         override fun hashCode(): Int {
             var result = transformInstance
-            result = 31 * result + rotationWeight.hashCode()
-            result = 31 * result + swayWeight.hashCode()
+            result = 31 * result + weight.hashCode()
             result = 31 * result + boneName.hashCode()
             result = 31 * result + baseLocalTransform.contentHashCode()
             return result
@@ -292,29 +245,20 @@ internal class AndroidAvatarRuntimeController private constructor(
         ): List<PoseBinding> {
             val transformManager = engine.transformManager
             val nodes = runtimeDescriptor.humanoidBones.associate { it.boneName to it.nodeIndex }
-            val specs = listOf(
-                BoneWeight(HEAD_BONE_NAME, 0.82f, 0f),
-                BoneWeight(NECK_BONE_NAME, 0.18f, 0.32f),
-                BoneWeight(CHEST_BONE_NAME, 0f, 0.72f),
-                BoneWeight(SPINE_BONE_NAME, 0f, 0.55f),
-            )
-            val available = specs.filter { nodes[it.name]?.let(nodeEntityResolver) != null }
-            if (available.none { it.name == HEAD_BONE_NAME }) return emptyList()
-            val missingRotationWeight = specs.filterNot { it in available }.sumOf { it.rotationWeight.toDouble() }.toFloat()
-            return available.mapNotNull { spec ->
-                val entity = nodes[spec.name]?.let(nodeEntityResolver) ?: return@mapNotNull null
+            // Filament の entity が見つかる骨だけを使い、重みの配分は共通の AvatarPoseSolver に任せる。
+            val availableBones = nodes.filterValues { nodeIndex -> nodeEntityResolver(nodeIndex) != null }.keys
+            return AvatarPoseSolver.poseBoneWeights(availableBones).mapNotNull { weight ->
+                val entity = nodes[weight.boneName]?.let(nodeEntityResolver) ?: return@mapNotNull null
                 val transformInstance = transformManager.getInstance(entity)
                 if (transformInstance == 0) return@mapNotNull null
                 PoseBinding(
-                    boneName = spec.name,
+                    boneName = weight.boneName,
                     transformInstance = transformInstance,
                     baseLocalTransform = transformManager.getTransform(
                         transformInstance,
                         FloatArray(MATRIX_SIZE),
                     ).copyOf(),
-                    rotationWeight = spec.rotationWeight +
-                        if (spec.name == HEAD_BONE_NAME) missingRotationWeight else 0f,
-                    swayWeight = spec.swayWeight,
+                    weight = weight,
                 )
             }
         }
@@ -326,15 +270,8 @@ internal class AndroidAvatarRuntimeController private constructor(
         ): List<ArmPoseBinding> {
             val transformManager = engine.transformManager
             val nodes = runtimeDescriptor.humanoidBones.associate { it.boneName to it.nodeIndex }
-            val armRollSign = when(runtimeDescriptor.specVersion){
-                VrmSpecVersion.Vrm1 -> 1f
-                VrmSpecVersion.Vrm0 -> -1f
-            }
-            return listOf(
-                ArmPoseSpec(LEFT_UPPER_ARM_BONE_NAME, RELAXED_LEFT_ARM_ROLL_DEGREES * armRollSign),
-                ArmPoseSpec(RIGHT_UPPER_ARM_BONE_NAME, RELAXED_RIGHT_ARM_ROLL_DEGREES * armRollSign),
-            ).mapNotNull { spec ->
-                val entity = nodes[spec.name]?.let(nodeEntityResolver) ?: return@mapNotNull null
+            return AvatarPoseSolver.relaxedArmRolls(runtimeDescriptor.specVersion).mapNotNull { spec ->
+                val entity = nodes[spec.boneName]?.let(nodeEntityResolver) ?: return@mapNotNull null
                 val transformInstance = transformManager.getInstance(entity)
                 if (transformInstance == 0) return@mapNotNull null
                 ArmPoseBinding(
@@ -347,17 +284,6 @@ internal class AndroidAvatarRuntimeController private constructor(
                 )
             }
         }
-
-        private data class BoneWeight(
-            val name: String,
-            val rotationWeight: Float,
-            val swayWeight: Float,
-        )
-
-        private data class ArmPoseSpec(
-            val name: String,
-            val rollDegrees: Float,
-        )
 
         /**
          * Records the imported coordinate basis before this controller applies any tracking or
@@ -406,8 +332,9 @@ internal class AndroidAvatarRuntimeController private constructor(
                 AVATAR_ORIENTATION_LOG_TAG,
                 "cameraExpectedForward=+Z; assetRootChildren=[$rootDiagnostics]; " +
                     "headWorldLocalPlusZ is the diagnostic forward axis; " +
-                    "relaxedArmRolls=leftUpperArm:$RELAXED_LEFT_ARM_ROLL_DEGREES," +
-                    "rightUpperArm:$RELAXED_RIGHT_ARM_ROLL_DEGREES; bones=[$boneDiagnostics]",
+                    "relaxedArmRolls=${AvatarPoseSolver.relaxedArmRolls(runtimeDescriptor.specVersion)
+                        .joinToString(separator = ",") { "${it.boneName}:${it.rollDegrees}" }}; " +
+                    "bones=[$boneDiagnostics]",
             )
         }
 
@@ -485,14 +412,9 @@ internal class AndroidAvatarRuntimeController private constructor(
             }
         }
 
-        private const val HEAD_BONE_NAME = "head"
-        private const val NECK_BONE_NAME = "neck"
-        private const val CHEST_BONE_NAME = "chest"
-        private const val SPINE_BONE_NAME = "spine"
-        private const val LEFT_UPPER_ARM_BONE_NAME = "leftUpperArm"
-        private const val RIGHT_UPPER_ARM_BONE_NAME = "rightUpperArm"
-        private const val RELAXED_LEFT_ARM_ROLL_DEGREES = -75f
-        private const val RELAXED_RIGHT_ARM_ROLL_DEGREES = 75f
+        private const val HEAD_BONE_NAME = AvatarPoseSolver.HEAD_BONE_NAME
+        private const val LEFT_UPPER_ARM_BONE_NAME = AvatarPoseSolver.LEFT_UPPER_ARM_BONE_NAME
+        private const val RIGHT_UPPER_ARM_BONE_NAME = AvatarPoseSolver.RIGHT_UPPER_ARM_BONE_NAME
         private const val AVATAR_ORIENTATION_LOG_TAG = "AvatarOrientation"
         private const val MATRIX_EDGE = 4
         private const val MATRIX_SIZE = MATRIX_EDGE * MATRIX_EDGE
