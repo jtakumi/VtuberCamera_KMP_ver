@@ -81,7 +81,7 @@
 
 ## 3.1 CameraViewModel の責務分割
 
-`CameraViewModel` は肥大化を避けるため、ドメインごとの controller / presenter へ責務を委譲する薄い coordinator として実装する。`CameraScreen` から見た公開 API は、11 個のコールバックと `uiState: StateFlow<CameraUiState>`、それに毎フレーム変わるアバターの描画状態だけを分けた `avatarRenderState: StateFlow<AvatarRenderState>` の 2 本の状態で、内部はドメインごとに分割している。`avatarRenderState` はアバターの描画レイヤーだけが購読し、顔トラッキングのたびに画面全体が再コンポーズされないようにしている。
+`CameraViewModel` は肥大化を避けるため、ドメインごとの controller / presenter へ責務を委譲する薄い coordinator として実装する。`CameraScreen` から見た公開 API は、11 個のコールバックと `uiState: StateFlow<CameraUiState>`、それに毎フレーム変わるアバターの描画状態だけを分けた `avatarRenderState: StateFlow<AvatarRenderState>` の 2 本の状態で、内部はドメインごとに分割している。`avatarRenderState` はアバターの描画レイヤーだけが購読し、顔トラッキングのたびに画面全体が再コンポーズされないようにしている。`CameraRoute` は ViewModel の操作を `CameraScreenActions` にまとめて 1 度だけ作り、`CameraScreen` から下の階層へは 1 つの値として渡す（設定画面の操作は `CameraSettingsActions`）。
 
 - **CameraSessionController** (`camera/session`): プレビュー開始 / 再試行と `observePreviewState()` による repository state 同期を担う。依存は `CameraRepository`。
 - **CameraPermissionCoordinator** (`camera/permission`): 権限の確認・要求・状態反映を担う。`PermissionChange`（`GrantedEntered` / `GrantedRefreshed` / `DeniedReceived` / `UnknownReceived`）を発行し、`CameraViewModel` が session 側のエフェクトへ wiring する。依存は `PermissionRepository`。
