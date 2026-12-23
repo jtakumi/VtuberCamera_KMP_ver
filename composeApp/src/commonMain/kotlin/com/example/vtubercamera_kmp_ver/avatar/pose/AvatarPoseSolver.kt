@@ -88,6 +88,25 @@ object AvatarPoseSolver {
             rig.bodySwayDegrees * weight.swayWeight * SWAY_ROLL_FACTOR
 
     /**
+     * 骨 [weight] に書く回転を、column-major 行列として [destination] へ書き込む。
+     *
+     * [rig] は各プラットフォームが renderer の座標へ向きを合わせたあとの値を渡す。
+     * Android と iOS はどちらもこの関数で骨の回転を求めるため、角度の混ぜ方が両者でずれない。
+     */
+    fun writeBoneRotationMatrix(
+        rig: AvatarRigState,
+        weight: AvatarPoseBoneWeight,
+        destination: FloatArray,
+    ) {
+        writeRotationMatrix(
+            yawDegrees = boneYawDegrees(rig, weight),
+            pitchDegrees = bonePitchDegrees(rig, weight),
+            rollDegrees = boneRollDegrees(rig, weight),
+            destination = destination,
+        )
+    }
+
+    /**
      * yaw → pitch → roll の合成回転を column-major 行列として [destination] へ書き込む。
      *
      * 描画ループで毎フレーム呼ぶため、中間行列を作らずに積を展開している。
