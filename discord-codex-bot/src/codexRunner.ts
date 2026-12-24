@@ -41,6 +41,8 @@ export async function runCodexTask(params: CodexTaskParams): Promise<CodexTaskRe
     params.repoPath,
     "--sandbox",
     sandbox,
+    "-c",
+    'approvals_reviewer="user"',
     "--output-last-message",
     lastMessagePath,
     "-"
