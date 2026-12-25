@@ -3,6 +3,7 @@ package com.example.vtubercamera_kmp_ver.camera.photo
 import com.example.vtubercamera_kmp_ver.camera.CameraError
 import com.example.vtubercamera_kmp_ver.camera.CameraMessageType
 import com.example.vtubercamera_kmp_ver.camera.PhotoCaptureState
+import com.example.vtubercamera_kmp_ver.camera.background.CameraBackgroundMode
 import com.example.vtubercamera_kmp_ver.camera.testing.FakeCameraRepository
 import com.example.vtubercamera_kmp_ver.camera.toCameraMessage
 import kotlin.test.Test
@@ -19,10 +20,23 @@ class PhotoCaptureControllerTest {
     fun capturePhoto_publishesSucceededWithSavedUri() = runTest {
         val controller = PhotoCaptureController(FakeCameraRepository(), controllerScope())
 
-        controller.capturePhoto()
+        controller.capturePhoto(PhotoCaptureBackground())
         advanceUntilIdle()
 
         assertEquals(PhotoCaptureState.Succeeded("fake://photo.jpg"), controller.state.value)
+    }
+
+    // 渡した背景が、そのまま Repository の撮影処理へ届く。
+    @Test
+    fun capturePhoto_passesBackgroundToRepository() = runTest {
+        val repository = FakeCameraRepository()
+        val controller = PhotoCaptureController(repository, controllerScope())
+        val background = PhotoCaptureBackground(mode = CameraBackgroundMode.Blue)
+
+        controller.capturePhoto(background)
+        advanceUntilIdle()
+
+        assertEquals(listOf(background), repository.capturedPhotoBackgrounds)
     }
 
     @Test
@@ -43,7 +57,7 @@ class PhotoCaptureControllerTest {
     @Test
     fun onOutcomeAcknowledged_resetsSucceededToIdle() = runTest {
         val controller = PhotoCaptureController(FakeCameraRepository(), controllerScope())
-        controller.capturePhoto()
+        controller.capturePhoto(PhotoCaptureBackground())
         advanceUntilIdle()
 
         controller.onOutcomeAcknowledged()
