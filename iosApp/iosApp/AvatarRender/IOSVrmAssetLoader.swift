@@ -1,3 +1,4 @@
+import ComposeApp
 import Foundation
 
 struct IOSAvatarAssetIdentity: Equatable {
@@ -22,89 +23,43 @@ struct IOSVrmAssetPayload {
 }
 
 enum IOSVrmAssetLoader {
-    private enum PayloadError: LocalizedError {
-        case invalidPayload
-
-        var errorDescription: String? {
-            switch self {
-            case .invalidPayload:
-                return "The selected avatar payload must include assetId, contentHash, fileName, and assetBytes."
-            }
-        }
-    }
-
-    /// Converts the shared Compose notification payload into a renderable avatar payload.
-    static func loadAsset(from notification: Notification) throws -> IOSVrmAssetPayload {
-        guard
-            let userInfo = notification.userInfo,
-            let assetId = (userInfo[IOSAvatarRenderBridge.assetIdKey] as? NSNumber)?.int64Value,
-            let contentHash = (userInfo[IOSAvatarRenderBridge.contentHashKey] as? NSNumber)?.intValue,
-            let fileName = userInfo[IOSAvatarRenderBridge.fileNameKey] as? String,
-            let assetData = userInfo[IOSAvatarRenderBridge.assetBytesKey] as? Data
-        else {
-            throw PayloadError.invalidPayload
-        }
-
+    /// Converts the shared Compose selection into a renderable avatar payload.
+    static func loadAsset(from selection: IOSAvatarSelectionPayload) throws -> IOSVrmAssetPayload {
+        let assetData = selection.assetBytes
         return IOSVrmAssetPayload(
             identity: IOSAvatarAssetIdentity(
-                assetId: assetId,
-                contentHash: contentHash
+                assetId: selection.assetId,
+                contentHash: Int(selection.contentHash)
             ),
-            preview: try IOSVrmAvatarParser.parse(fileName: fileName, data: assetData),
+            preview: try IOSVrmAvatarParser.parse(fileName: selection.fileName, data: assetData),
             assetData: assetData,
-            rig: parseRig(from: userInfo)
+            rig: parseRig(from: selection)
         )
     }
 
-    /// Reads the VRM rig description. A malformed or absent rig is not fatal: the avatar still
-    /// renders, it just does not respond to head tracking or expression channels.
-    static func parseRig(from userInfo: [AnyHashable: Any]) -> IOSVrmRuntimeRig {
-        let specVersion: VrmRendererSpecVersion =
-            (userInfo[IOSAvatarRenderBridge.specVersionKey] as? String) == IOSAvatarRenderBridge.specVersionVrm0
-                ? .vrm0
-                : .vrm1
+    /// Reads the VRM rig description. An empty rig is not fatal: the avatar still renders, it just
+    /// does not respond to head tracking or expression channels.
+    static func parseRig(from selection: IOSAvatarSelectionPayload) -> IOSVrmRuntimeRig {
+        let humanoidBones = selection.humanoidBones
+            .filter { !$0.boneName.isEmpty && !$0.nodeName.isEmpty }
+            .map { VTCVrmHumanoidBone(boneName: $0.boneName, nodeName: $0.nodeName) }
 
-        let nodeNames = userInfo[IOSAvatarRenderBridge.nodeNamesKey] as? [String] ?? []
-
-        let humanoidBones = (userInfo[IOSAvatarRenderBridge.humanoidBonesKey] as? [[String: Any]] ?? [])
-            .compactMap { bone -> VTCVrmHumanoidBone? in
-                guard
-                    let boneName = bone[IOSAvatarRenderBridge.boneNameKey] as? String,
-                    let nodeName = bone[IOSAvatarRenderBridge.nodeNameKey] as? String,
-                    !boneName.isEmpty,
-                    !nodeName.isEmpty
-                else {
-                    return nil
+        let expressions = selection.expressions.map { expression in
+            VrmRendererExpressionDescriptor(
+                runtimeName: expression.runtimeName,
+                morphTargetBinds: expression.morphTargetBinds.map { bind in
+                    VrmRendererMorphTargetBind(
+                        nodeIndex: Int(bind.nodeIndex),
+                        morphTargetIndex: Int(bind.morphTargetIndex),
+                        weight: bind.weight
+                    )
                 }
-                return VTCVrmHumanoidBone(boneName: boneName, nodeName: nodeName)
-            }
-
-        let expressions = (userInfo[IOSAvatarRenderBridge.expressionsKey] as? [[String: Any]] ?? [])
-            .compactMap { expression -> VrmRendererExpressionDescriptor? in
-                guard let runtimeName = expression[IOSAvatarRenderBridge.runtimeNameKey] as? String else {
-                    return nil
-                }
-                let binds = (expression[IOSAvatarRenderBridge.morphTargetBindsKey] as? [[String: Any]] ?? [])
-                    .compactMap { bind -> VrmRendererMorphTargetBind? in
-                        guard
-                            let nodeIndex = (bind[IOSAvatarRenderBridge.nodeIndexKey] as? NSNumber)?.intValue,
-                            let morphTargetIndex = (bind[IOSAvatarRenderBridge.morphTargetIndexKey] as? NSNumber)?.intValue,
-                            let weight = (bind[IOSAvatarRenderBridge.weightKey] as? NSNumber)?.floatValue
-                        else {
-                            return nil
-                        }
-                        return VrmRendererMorphTargetBind(
-                            nodeIndex: nodeIndex,
-                            morphTargetIndex: morphTargetIndex,
-                            weight: weight
-                        )
-                    }
-                return VrmRendererExpressionDescriptor(runtimeName: runtimeName, morphTargetBinds: binds)
-            }
+            )
+        }
 
         return IOSVrmRuntimeRig(
-            specVersion: specVersion,
-            nodeNames: nodeNames,
+            specVersion: selection.isVrm0 ? .vrm0 : .vrm1,
+            nodeNames: selection.nodeNames,
             humanoidBones: humanoidBones,
             expressions: expressions
         )
