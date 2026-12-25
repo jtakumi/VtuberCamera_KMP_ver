@@ -968,6 +968,29 @@ class CameraViewModelTest {
         assertEquals(PhotoCaptureState.Succeeded("fake://photo.jpg"), viewModel.uiState.value.photoCapture)
     }
 
+    // シャッターを押した時点の背景モードが、撮影処理へ引数で渡る。
+    @Test
+    fun onCapturePhoto_passesCurrentBackgroundToRepository() = runTest {
+        val cameraRepository = FakeCameraRepository()
+        val viewModel = CameraViewModel(
+            cameraRepository = cameraRepository,
+            permissionRepository = FakePermissionRepository(PermissionState.Unknown),
+            settingsPlatform = FakeCameraSettingsPlatform().platform,
+        )
+        advanceUntilIdle()
+        viewModel.onToggleBackgroundMode()
+        val selectedMode = viewModel.uiState.value.background.mode
+
+        viewModel.onCapturePhoto()
+        advanceUntilIdle()
+
+        assertEquals(listOf(selectedMode), cameraRepository.capturedPhotoBackgrounds.map { it.mode })
+        assertEquals(
+            viewModel.uiState.value.settings.settings.backgroundImage,
+            cameraRepository.capturedPhotoBackgrounds.single().image,
+        )
+    }
+
     // ---------------------------------------------------------------------------
     // onToggleCaptureMode() / onToggleVideoRecording()
     // ---------------------------------------------------------------------------
