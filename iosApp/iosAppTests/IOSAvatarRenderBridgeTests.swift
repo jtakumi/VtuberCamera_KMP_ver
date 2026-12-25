@@ -1,3 +1,4 @@
+import ComposeApp
 import Foundation
 import Testing
 @testable import VtuberCamera
@@ -5,127 +6,82 @@ import Testing
 @MainActor
 struct IOSAvatarRenderBridgeTests {
     @Test
-    func makeRenderStateMapsNotificationPayloadToAvatarChannels() {
-        let state = IOSAvatarRenderBridge.makeRenderState(from: [
-            IOSAvatarRenderBridge.headYawDegreesKey: NSNumber(value: 12.5),
-            IOSAvatarRenderBridge.headPitchDegreesKey: NSNumber(value: -4.25),
-            IOSAvatarRenderBridge.headRollDegreesKey: NSNumber(value: 7.75),
-            IOSAvatarRenderBridge.leftEyeBlinkKey: NSNumber(value: 0.9),
-            IOSAvatarRenderBridge.rightEyeBlinkKey: NSNumber(value: 0.35),
-            IOSAvatarRenderBridge.jawOpenKey: NSNumber(value: 0.62),
-            IOSAvatarRenderBridge.mouthSmileKey: NSNumber(value: 0.48),
-        ])
+    func applyRenderFrameCopiesEveryChannelToRenderState() {
+        let state = VTCAvatarRenderState()
+
+        IOSAvatarRenderBridge.applyRenderFrame(
+            makeFrame(
+                avatarScale: 1.4,
+                avatarOffsetX: 0.1,
+                avatarOffsetY: -0.2,
+                headYawDegrees: 12.5,
+                headPitchDegrees: -4.25,
+                headRollDegrees: 7.75,
+                bodySwayDegrees: 2,
+                bodyLeanDegrees: -1,
+                leftEyeBlink: 0.9,
+                rightEyeBlink: 0.35,
+                jawOpen: 0.62,
+                mouthSmile: 0.48,
+                trackingConfidence: 0.8,
+                isTracking: true
+            ),
+            to: state
+        )
 
         #expect(state.headYawDegrees == 12.5)
         #expect(state.headPitchDegrees == -4.25)
         #expect(state.headRollDegrees == 7.75)
+        #expect(state.bodySwayDegrees == 2)
+        #expect(state.bodyLeanDegrees == -1)
         #expect(state.leftEyeBlink == 0.9)
         #expect(state.rightEyeBlink == 0.35)
         #expect(state.jawOpen == 0.62)
         #expect(state.mouthSmile == 0.48)
+        #expect(state.avatarScale == 1.4)
+        #expect(state.avatarOffsetX == 0.1)
+        #expect(state.avatarOffsetY == -0.2)
+        #expect(state.trackingConfidence == 0.8)
+        #expect(state.isTracking)
     }
 
     @Test
-    func makeRenderStateDefaultsMissingPayloadFieldsToNeutral() {
-        let state = IOSAvatarRenderBridge.makeRenderState(from: [
-            IOSAvatarRenderBridge.jawOpenKey: NSNumber(value: 0.5),
-        ])
-
-        #expect(state.headYawDegrees == 0)
-        #expect(state.headPitchDegrees == 0)
-        #expect(state.headRollDegrees == 0)
-        #expect(state.leftEyeBlink == 0)
-        #expect(state.rightEyeBlink == 0)
-        #expect(state.jawOpen == 0.5)
-        #expect(state.mouthSmile == 0)
-    }
-
-    @Test
-    func handleAvatarRenderStateChangedForwardsMappedStateToRenderer() {
+    func connectRegistersBridgeAndDisconnectRemovesIt() {
         let renderer = SpyRenderStateRenderer()
         let bridge = IOSAvatarRenderBridge(renderer: renderer)
-        let notification = Notification(
-            name: IOSAvatarRenderBridge.avatarRenderStateDidChangeNotification,
-            object: nil,
-            userInfo: [
-                IOSAvatarRenderBridge.headYawDegreesKey: NSNumber(value: -18),
-                IOSAvatarRenderBridge.leftEyeBlinkKey: NSNumber(value: 1),
-                IOSAvatarRenderBridge.jawOpenKey: NSNumber(value: 0.72),
-                IOSAvatarRenderBridge.mouthSmileKey: NSNumber(value: 0.31),
-            ]
-        )
 
-        bridge.handleAvatarRenderStateChanged(notification)
-
-        let state = renderer.latestState
-        #expect(state?.headYawDegrees == -18)
-        #expect(state?.headPitchDegrees == 0)
-        #expect(state?.leftEyeBlink == 1)
-        #expect(state?.rightEyeBlink == 0)
-        #expect(state?.jawOpen == 0.72)
-        #expect(state?.mouthSmile == 0.31)
-        // アバター倍率キーが無い通知では、既定倍率のままにする。
-        #expect(state?.avatarScale == IOSAvatarRenderBridge.defaultAvatarScale)
-        // アバター位置キーが無い通知では、既定位置のままにする。
-        #expect(state?.avatarOffsetX == 0)
-        #expect(state?.avatarOffsetY == 0)
-    }
-
-    @Test
-    func notificationObserversForwardRenderStateAndClearAvatar() {
-        let renderer = SpyRenderStateRenderer()
-        let bridge = IOSAvatarRenderBridge(renderer: renderer)
         bridge.connect()
-        defer { bridge.disconnect() }
+        #expect(IOSAvatarRenderSinks.shared.isRegistered(sink: bridge))
 
-        NotificationCenter.default.post(
-            name: IOSAvatarRenderBridge.avatarRenderStateDidChangeNotification,
-            object: nil,
-            userInfo: [
-                IOSAvatarRenderBridge.headYawDegreesKey: NSNumber(value: 14),
-                IOSAvatarRenderBridge.headPitchDegreesKey: NSNumber(value: -2),
-                IOSAvatarRenderBridge.headRollDegreesKey: NSNumber(value: 5),
-                IOSAvatarRenderBridge.leftEyeBlinkKey: NSNumber(value: 0.4),
-                IOSAvatarRenderBridge.rightEyeBlinkKey: NSNumber(value: 0.6),
-                IOSAvatarRenderBridge.jawOpenKey: NSNumber(value: 0.8),
-                IOSAvatarRenderBridge.mouthSmileKey: NSNumber(value: 0.2),
-                IOSAvatarRenderBridge.avatarScaleKey: NSNumber(value: 1.8),
-                IOSAvatarRenderBridge.avatarOffsetXKey: NSNumber(value: -0.25),
-                IOSAvatarRenderBridge.avatarOffsetYKey: NSNumber(value: 0.3)
-            ]
-        )
-        NotificationCenter.default.post(
-            name: IOSAvatarRenderBridge.avatarSelectionDidClearNotification,
-            object: nil
-        )
+        bridge.disconnect()
+        #expect(!IOSAvatarRenderSinks.shared.isRegistered(sink: bridge))
+    }
+
+    @Test
+    func updateRenderFrameAndClearAvatarReachRenderer() {
+        let renderer = SpyRenderStateRenderer()
+        let bridge = IOSAvatarRenderBridge(renderer: renderer)
+
+        bridge.updateRenderFrame(frame: makeFrame(avatarScale: 1.8, headYawDegrees: 14, jawOpen: 0.8))
+        bridge.clearAvatar()
 
         let state = renderer.latestState
         #expect(state?.headYawDegrees == 14)
-        #expect(state?.headPitchDegrees == -2)
-        #expect(state?.headRollDegrees == 5)
-        #expect(state?.leftEyeBlink == 0.4)
-        #expect(state?.rightEyeBlink == 0.6)
         #expect(state?.jawOpen == 0.8)
-        #expect(state?.mouthSmile == 0.2)
         #expect(state?.avatarScale == 1.8)
-        #expect(state?.avatarOffsetX == -0.25)
-        #expect(state?.avatarOffsetY == 0.3)
+        #expect(state?.avatarOffsetX == 0)
         #expect(renderer.clearAvatarCallCount == 1)
     }
 
     @Test
-    func backgroundNotificationForwardsSelectedModeToRenderer() {
+    func updateBackgroundModeForwardsKnownModeAndIgnoresUnknownName() {
         let renderer = SpyRenderStateRenderer()
         let bridge = IOSAvatarRenderBridge(renderer: renderer)
-        bridge.connect()
-        defer { bridge.disconnect() }
 
-        NotificationCenter.default.post(
-            name: IOSAvatarRenderBridge.avatarBackgroundDidChangeNotification,
-            object: nil,
-            userInfo: [IOSAvatarRenderBridge.backgroundModeKey: "Green"]
-        )
+        bridge.updateBackgroundMode(modeName: "Green")
+        #expect(renderer.latestBackgroundMode == .green)
 
+        bridge.updateBackgroundMode(modeName: "Purple")
         #expect(renderer.latestBackgroundMode == .green)
     }
 
@@ -162,6 +118,42 @@ struct IOSAvatarRenderBridgeTests {
         #expect(bridge.latestAvatarState.avatarOffsetX == 0.2)
         #expect(bridge.latestAvatarState.avatarOffsetY == -0.1)
     }
+}
+
+/// Builds a render frame whose unspecified channels are neutral, so each test only names the
+/// channels it checks.
+private func makeFrame(
+    avatarScale: Float = 1,
+    avatarOffsetX: Float = 0,
+    avatarOffsetY: Float = 0,
+    headYawDegrees: Float = 0,
+    headPitchDegrees: Float = 0,
+    headRollDegrees: Float = 0,
+    bodySwayDegrees: Float = 0,
+    bodyLeanDegrees: Float = 0,
+    leftEyeBlink: Float = 0,
+    rightEyeBlink: Float = 0,
+    jawOpen: Float = 0,
+    mouthSmile: Float = 0,
+    trackingConfidence: Float = 0,
+    isTracking: Bool = false
+) -> IOSAvatarRenderFrame {
+    IOSAvatarRenderFrame(
+        avatarScale: avatarScale,
+        avatarOffsetX: avatarOffsetX,
+        avatarOffsetY: avatarOffsetY,
+        headYawDegrees: headYawDegrees,
+        headPitchDegrees: headPitchDegrees,
+        headRollDegrees: headRollDegrees,
+        bodySwayDegrees: bodySwayDegrees,
+        bodyLeanDegrees: bodyLeanDegrees,
+        leftEyeBlink: leftEyeBlink,
+        rightEyeBlink: rightEyeBlink,
+        jawOpen: jawOpen,
+        mouthSmile: mouthSmile,
+        trackingConfidence: trackingConfidence,
+        isTracking: isTracking
+    )
 }
 
 @MainActor
