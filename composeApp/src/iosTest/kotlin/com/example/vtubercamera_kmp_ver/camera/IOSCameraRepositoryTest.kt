@@ -1,5 +1,6 @@
 package com.example.vtubercamera_kmp_ver.camera
 
+import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import kotlin.test.Test
 import com.example.vtubercamera_kmp_ver.camera.video.VideoRecordingAudioOptions
 import kotlin.test.assertEquals
@@ -37,7 +38,7 @@ class IOSCameraRepositoryTest {
     fun capturePhoto_returnsPhotoCaptureFailedWhenCapturerIsNotReady() = runTest {
         val repository = createRepository(availableLens = setOf(CameraLensFacing.Back))
 
-        val result = repository.capturePhoto()
+        val result = repository.capturePhoto(PhotoCaptureBackground())
 
         val exception = assertIs<CameraRepositoryException>(result.exceptionOrNull())
         assertEquals(CameraError.PhotoCaptureFailed, exception.error)
@@ -55,7 +56,7 @@ class IOSCameraRepositoryTest {
             IOSPhotoCapturer { captureInvoked = true },
         )
 
-        val result = repository.capturePhoto()
+        val result = repository.capturePhoto(PhotoCaptureBackground())
 
         val exception = assertIs<CameraRepositoryException>(result.exceptionOrNull())
         assertEquals(CameraError.PhotoCaptureFailed, exception.error)
