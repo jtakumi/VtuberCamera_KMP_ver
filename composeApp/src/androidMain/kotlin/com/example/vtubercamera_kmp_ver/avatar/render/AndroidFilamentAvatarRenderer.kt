@@ -115,7 +115,6 @@ internal class AndroidFilamentAvatarRenderer(
         configureIndirectLight()
         configureLight()
         configureSurface()
-        AndroidAvatarFrameProvider.register(this, ::captureAvatarBitmap)
     }
 
     // 選択中アバターと tracking state に加えて、ピンチ操作で決まった表示倍率とドラッグで決まった表示位置も次フレームへ反映する。
@@ -155,7 +154,6 @@ internal class AndroidFilamentAvatarRenderer(
         }
 
         destroyed = true
-        AndroidAvatarFrameProvider.unregister(this)
         renderBridge.destroy()
         uiHelper.detach()
         displayHelper.detach()
