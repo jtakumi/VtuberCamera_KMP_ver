@@ -401,6 +401,7 @@ private fun CameraPreviewState(
             backgroundMode = backgroundMode,
             isBackgroundImageActive = settings.settings.backgroundImage.image != null,
             onAvatarRenderLoadFailed = actions.onAvatarRenderLoadFailed,
+            platformBridge = platformBridge,
             rendererHost = rendererHost,
         )
         // ピンチジェスチャーを検出する透明オーバーレイ。ボタンより下に配置して操作を妨げない。
@@ -622,6 +623,7 @@ private fun BoxScope.CameraRendererLayer(
     backgroundMode: CameraBackgroundMode,
     isBackgroundImageActive: Boolean,
     onAvatarRenderLoadFailed: (AvatarAssetHandle, StringResource) -> Unit,
+    platformBridge: CameraPlatformBridge,
     rendererHost: CameraRendererHost = defaultCameraRendererHost,
 ) {
     // renderer host は avatar 選択済みのときだけ差し込む。
@@ -638,6 +640,7 @@ private fun BoxScope.CameraRendererLayer(
                 backgroundMode = backgroundMode,
                 isBackgroundImageActive = isBackgroundImageActive,
                 onAvatarRenderLoadFailed = onAvatarRenderLoadFailed,
+                platformBridge = platformBridge,
                 // アバターの表示可能領域は画面全体。拡大しても操作 UI に隠されるだけで
                 // 画面外へ切り取られないよう、余白を持たせずに全面へ広げる。
                 modifier = Modifier
@@ -676,6 +679,8 @@ data class RendererHostSlotState(
     val backgroundMode: CameraBackgroundMode,
     /** 背景画像を表示中か。true のとき、native renderer は単色で塗りつぶさず背面の画像を見せる。 */
     val isBackgroundImageActive: Boolean,
+    /** renderer がデータ層へ準備を知らせる口。Android では写真へ合成するアバターの読み出し口を渡す。 */
+    val platformBridge: CameraPlatformBridge,
 )
 
 /**
@@ -711,6 +716,7 @@ private fun DefaultAvatarRendererHost(
         backgroundMode = state.backgroundMode,
         isBackgroundImageActive = state.isBackgroundImageActive,
         onAvatarRenderLoadFailed = state.onAvatarRenderLoadFailed,
+        platformBridge = state.platformBridge,
         modifier = state.modifier,
     )
 }
