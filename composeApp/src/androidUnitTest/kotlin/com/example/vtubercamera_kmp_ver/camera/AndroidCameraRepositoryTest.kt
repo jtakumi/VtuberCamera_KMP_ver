@@ -1,5 +1,6 @@
 package com.example.vtubercamera_kmp_ver.camera
 
+import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import com.example.vtubercamera_kmp_ver.camera.settings.StoredMedia
 import com.example.vtubercamera_kmp_ver.camera.video.RecordingBgm
 import com.example.vtubercamera_kmp_ver.camera.video.VideoRecordingAudioOptions
@@ -46,7 +47,7 @@ class AndroidCameraRepositoryTest {
     fun capturePhoto_returnsPhotoCaptureFailedWhenImageCaptureIsNotReady() = runTest {
         val repository = createRepository(availableLens = setOf(CameraLensFacing.Back))
 
-        val result = repository.capturePhoto()
+        val result = repository.capturePhoto(PhotoCaptureBackground())
 
         val exception = assertIs<CameraRepositoryException>(result.exceptionOrNull())
         assertEquals(CameraError.PhotoCaptureFailed, exception.error)
