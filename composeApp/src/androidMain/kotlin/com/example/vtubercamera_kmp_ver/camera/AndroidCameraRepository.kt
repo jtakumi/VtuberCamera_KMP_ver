@@ -10,9 +10,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
-import com.example.vtubercamera_kmp_ver.avatar.render.AndroidAvatarFrameProvider
-import com.example.vtubercamera_kmp_ver.camera.background.CameraBackgroundMode
-import com.example.vtubercamera_kmp_ver.camera.settings.BackgroundImageSettings
+import androidx.compose.ui.graphics.toArgb
+import com.example.vtubercamera_kmp_ver.avatar.render.AndroidAvatarFrameSource
+import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import com.example.vtubercamera_kmp_ver.camera.settings.StoredMedia
 import com.example.vtubercamera_kmp_ver.camera.video.VideoRecordingAudioOptions
 import kotlinx.coroutines.CompletableDeferred
@@ -87,8 +87,10 @@ internal class AndroidCameraRepository(
     private var cameraControl: CameraControl? = null
     private var imageCapture: ImageCapture? = null
     private var videoRecorder: AndroidVideoRecorder? = null
-    private var photoBackgroundColor: Int = CAMERA_BACKGROUND_GREEN
-    private var photoBackgroundImage: BackgroundImageSettings = BackgroundImageSettings()
+    // 写真へ合成するアバターの読み出し口。アバターを表示していないときは null。
+    // 登録・解除は main thread、読み取りは撮影の coroutine から行うため volatile にする。
+    @Volatile
+    private var avatarFrameSource: AndroidAvatarFrameSource? = null
 
     // 録画セッションの管理。いずれも main thread からだけ触る（呼び出し元と recorder の完了通知が main）。
     private var activeRecording: AndroidVideoRecording? = null
@@ -125,7 +127,7 @@ internal class AndroidCameraRepository(
 
     override fun observePhotoCaptureState(): Flow<PhotoCaptureState> = photoCaptureState
 
-    override suspend fun capturePhoto(): Result<String?> {
+    override suspend fun capturePhoto(background: PhotoCaptureBackground): Result<String?> {
         val capture = imageCapture
             ?: return Result.failure<String?>(
                 CameraRepositoryException(CameraError.PhotoCaptureFailed),
@@ -136,11 +138,11 @@ internal class AndroidCameraRepository(
         val output = runCatching { photoOutputFactory() }.getOrElse {
             return failPhotoCapture()
         }
-        val avatarProviderAvailable = AndroidAvatarFrameProvider.hasProvider()
-        val avatarBitmap = withContext(Dispatchers.Main) {
-            AndroidAvatarFrameProvider.capture()
+        val frameSource = avatarFrameSource
+        val avatarBitmap = frameSource?.let { source ->
+            withContext(Dispatchers.Main) { source.captureFrame() }
         }
-        if (avatarProviderAvailable && avatarBitmap == null) {
+        if (frameSource != null && avatarBitmap == null) {
             output.discard()
             return failPhotoCapture()
         }
@@ -176,7 +178,8 @@ internal class AndroidCameraRepository(
             return failPhotoCapture()
         }
 
-        val backgroundImageSettings = photoBackgroundImage
+        val backgroundImageSettings = background.image
+        val backgroundColor = background.mode.overlayColor.toArgb()
         val photoUri = runCatching {
             withContext(Dispatchers.IO) {
                 val backgroundBitmap = backgroundImageSettings.image?.let(::decodeStoredBackgroundBitmap)
@@ -191,7 +194,7 @@ internal class AndroidCameraRepository(
                         compositePhoto(
                             cameraBitmap = uprightBitmap,
                             avatarBitmap = it,
-                            backgroundColor = photoBackgroundColor,
+                            backgroundColor = backgroundColor,
                             backgroundImage = backgroundBitmap,
                             backgroundImageCrop = backgroundImageSettings.crop,
                         )
@@ -307,12 +310,13 @@ internal class AndroidCameraRepository(
         this.imageCapture = imageCapture
     }
 
-    override fun onPlatformBackgroundModeChanged(backgroundMode: CameraBackgroundMode) {
-        photoBackgroundColor = when (backgroundMode) {
-            CameraBackgroundMode.Black -> CAMERA_BACKGROUND_BLACK
-            CameraBackgroundMode.White -> CAMERA_BACKGROUND_WHITE
-            CameraBackgroundMode.Green -> CAMERA_BACKGROUND_GREEN
-            CameraBackgroundMode.Blue -> CAMERA_BACKGROUND_BLUE
+    override fun onPlatformAvatarFrameSourceReady(source: AndroidAvatarFrameSource) {
+        avatarFrameSource = source
+    }
+
+    override fun onPlatformAvatarFrameSourceReleased(source: AndroidAvatarFrameSource) {
+        if (avatarFrameSource === source) {
+            avatarFrameSource = null
         }
     }
 
@@ -323,21 +327,11 @@ internal class AndroidCameraRepository(
     private fun decodeStoredBackgroundBitmap(media: StoredMedia): Bitmap? =
         storedMediaFileResolver(media)?.let { file -> BitmapFactory.decodeFile(file.path) }
 
-    // 設定した背景画像を、撮影画像へ合成する背景として保持する。画像が無いときは単色の背景だけを合成する。
-    override fun onPlatformBackgroundImageChanged(backgroundImage: BackgroundImageSettings) {
-        photoBackgroundImage = backgroundImage
-    }
-
     // 画面録画の開始口。画面が破棄されるときは null に戻す。
     override fun onPlatformVideoRecorderReady(videoRecorder: AndroidVideoRecorder?) {
         this.videoRecorder = videoRecorder
     }
 }
-
-private val CAMERA_BACKGROUND_BLACK: Int = 0xFF000000.toInt()
-private val CAMERA_BACKGROUND_WHITE: Int = 0xFFFFFFFF.toInt()
-private val CAMERA_BACKGROUND_GREEN: Int = 0xFF00B140.toInt()
-private val CAMERA_BACKGROUND_BLUE: Int = 0xFF0047BB.toInt()
 
 internal class ProcessCameraProviderLensAvailability(
     private val cameraProvider: ProcessCameraProvider,
