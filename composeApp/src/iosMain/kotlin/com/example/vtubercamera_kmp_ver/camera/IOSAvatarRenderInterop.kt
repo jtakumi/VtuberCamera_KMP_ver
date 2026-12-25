@@ -16,58 +16,17 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
-import platform.Foundation.NSNotificationCenter
 import platform.Foundation.create
 
 /**
- * Publishes selected avatar assets and render-state updates so the iOS host renderer can stay in
- * sync with the shared Compose camera state without introducing a reverse dependency on iosApp.
+ * shared Compose のアバター選択と描画状態を、iosApp が登録した [AvatarRenderSink] へ渡す。
+ *
+ * iosApp への逆向きの依存を作らないよう、iosApp 側が [IOSAvatarRenderSinks] に sink を登録する。
+ * 渡す値は [AvatarRenderSink] の型つき引数で、NSNotification の辞書やキー名は使わない。
  */
 internal object IOSAvatarRenderInterop {
-    const val avatarSelectionDidChangeNotification =
-        "com.example.vtubercamera_kmp_ver.avatar.selectionDidChange"
-    const val avatarSelectionDidClearNotification =
-        "com.example.vtubercamera_kmp_ver.avatar.selectionDidClear"
-    const val avatarRenderStateDidChangeNotification =
-        "com.example.vtubercamera_kmp_ver.avatar.renderStateDidChange"
-    const val avatarBackgroundDidChangeNotification =
-        "com.example.vtubercamera_kmp_ver.avatar.backgroundDidChange"
-
-    const val assetIdKey = "assetId"
-    const val contentHashKey = "contentHash"
-    const val fileNameKey = "fileName"
-    const val assetBytesKey = "assetBytes"
-    const val specVersionKey = "specVersion"
-    const val nodeNamesKey = "nodeNames"
-    const val humanoidBonesKey = "humanoidBones"
-    const val expressionsKey = "expressions"
-    const val boneNameKey = "boneName"
-    const val nodeNameKey = "nodeName"
-    const val runtimeNameKey = "runtimeName"
-    const val morphTargetBindsKey = "morphTargetBinds"
-    const val nodeIndexKey = "nodeIndex"
-    const val morphTargetIndexKey = "morphTargetIndex"
-    const val weightKey = "weight"
-    const val headYawDegreesKey = "headYawDegrees"
-    const val headPitchDegreesKey = "headPitchDegrees"
-    const val headRollDegreesKey = "headRollDegrees"
-    const val bodySwayDegreesKey = "bodySwayDegrees"
-    const val bodyLeanDegreesKey = "bodyLeanDegrees"
-    const val leftEyeBlinkKey = "leftEyeBlink"
-    const val rightEyeBlinkKey = "rightEyeBlink"
-    const val jawOpenKey = "jawOpen"
-    const val mouthSmileKey = "mouthSmile"
-    const val avatarScaleKey = "avatarScale"
-    const val avatarOffsetXKey = "avatarOffsetX"
-    const val avatarOffsetYKey = "avatarOffsetY"
-    const val trackingConfidenceKey = "trackingConfidence"
-    const val isTrackingKey = "isTracking"
-    const val backgroundModeKey = "backgroundMode"
     // Matches IOSAvatarBackgroundMode.camera on the Swift side, which clears to a transparent color.
     private const val transparentBackgroundModeName = "Camera"
-
-    const val specVersionVrm0 = "vrm0"
-    const val specVersionVrm1 = "vrm1"
 
     // Publishes the currently selected avatar asset once so the native renderer can load it.
     fun publishSelectedAvatar(avatarSelection: AvatarSelectionData): Boolean {
@@ -80,20 +39,17 @@ internal object IOSAvatarRenderInterop {
         }
         val runtimeDescriptor = avatarSelection.runtimeDescriptor
         val nodeNames = runtimeDescriptor.nodeNames.map { nodeName -> nodeName.orEmpty() }
-        NSNotificationCenter.defaultCenter.postNotificationName(
-            avatarSelectionDidChangeNotification,
-            null,
-            mapOf(
-                assetIdKey to avatarSelection.assetHandle.assetId,
-                contentHashKey to avatarSelection.assetHandle.contentHash,
-                fileNameKey to avatarSelection.preview.fileName,
-                assetBytesKey to assetBytes.toNSData(),
-                specVersionKey to runtimeDescriptor.specVersion.interopName(),
-                nodeNamesKey to nodeNames,
-                humanoidBonesKey to runtimeDescriptor.humanoidBones.toInteropHumanoidBones(nodeNames),
-                expressionsKey to runtimeDescriptor.expressions.toInteropExpressions(),
-            ),
+        val payload = IOSAvatarSelectionPayload(
+            assetId = avatarSelection.assetHandle.assetId,
+            contentHash = avatarSelection.assetHandle.contentHash,
+            fileName = avatarSelection.preview.fileName,
+            assetBytes = assetBytes.toNSData(),
+            isVrm0 = runtimeDescriptor.specVersion == VrmSpecVersion.Vrm0,
+            nodeNames = nodeNames,
+            humanoidBones = runtimeDescriptor.humanoidBones.toInteropHumanoidBones(nodeNames),
+            expressions = runtimeDescriptor.expressions.toInteropExpressions(),
         )
+        IOSAvatarRenderSinks.forEach { sink -> sink.applySelectedAvatar(payload) }
         return true
     }
 
@@ -102,80 +58,78 @@ internal object IOSAvatarRenderInterop {
     // native renderer could not bind them anyway.
     private fun List<VrmHumanoidBoneBinding>.toInteropHumanoidBones(
         nodeNames: List<String>,
-    ): List<Map<String, Any>> = mapNotNull { bone ->
+    ): List<IOSAvatarHumanoidBone> = mapNotNull { bone ->
         val nodeName = nodeNames.getOrNull(bone.nodeIndex).orEmpty()
-        if (nodeName.isEmpty()) {
+        if (bone.boneName.isEmpty() || nodeName.isEmpty()) {
             return@mapNotNull null
         }
-        mapOf(
-            boneNameKey to bone.boneName,
-            nodeNameKey to nodeName,
-        )
+        IOSAvatarHumanoidBone(boneName = bone.boneName, nodeName = nodeName)
     }
 
     // Morph binds stay keyed by node index here; the host app resolves them to Filament
     // entities once the asset is loaded.
-    private fun List<VrmExpressionDescriptor>.toInteropExpressions(): List<Map<String, Any>> =
+    private fun List<VrmExpressionDescriptor>.toInteropExpressions(): List<IOSAvatarExpression> =
         map { expression ->
-            mapOf(
-                runtimeNameKey to expression.runtimeName,
-                morphTargetBindsKey to expression.morphTargetBinds.map { bind ->
-                    mapOf(
-                        nodeIndexKey to bind.nodeIndex,
-                        morphTargetIndexKey to bind.morphTargetIndex,
-                        weightKey to bind.weight,
+            IOSAvatarExpression(
+                runtimeName = expression.runtimeName,
+                morphTargetBinds = expression.morphTargetBinds.map { bind ->
+                    IOSAvatarMorphTargetBind(
+                        nodeIndex = bind.nodeIndex,
+                        morphTargetIndex = bind.morphTargetIndex,
+                        weight = bind.weight,
                     )
                 },
             )
         }
 
-    private fun VrmSpecVersion.interopName(): String = when (this) {
-        VrmSpecVersion.Vrm0 -> specVersionVrm0
-        VrmSpecVersion.Vrm1 -> specVersionVrm1
-    }
-
     // Publishes render-state updates independently so tracking changes do not resend the full asset.
     // The pinch-driven avatar scale and the drag-driven avatar offset ride along here because the
     // native renderer applies them to the same frame as the tracking values.
     fun publishRenderState(avatarRenderState: AvatarRenderState, avatarScale: Float, avatarOffset: AvatarOffset) {
-        NSNotificationCenter.defaultCenter.postNotificationName(
-            avatarRenderStateDidChangeNotification,
-            null,
-            mapOf(
-                avatarScaleKey to avatarScale.sanitizedAvatarScale(),
-                avatarOffsetXKey to avatarOffset.x.sanitizedAvatarOffset(),
-                avatarOffsetYKey to avatarOffset.y.sanitizedAvatarOffset(),
-                headYawDegreesKey to avatarRenderState.rig.headYawDegrees,
-                headPitchDegreesKey to avatarRenderState.rig.headPitchDegrees,
-                headRollDegreesKey to avatarRenderState.rig.headRollDegrees,
-                bodySwayDegreesKey to avatarRenderState.rig.bodySwayDegrees,
-                bodyLeanDegreesKey to avatarRenderState.rig.bodyLeanDegrees,
-                leftEyeBlinkKey to avatarRenderState.expressions.leftEyeBlink,
-                rightEyeBlinkKey to avatarRenderState.expressions.rightEyeBlink,
-                jawOpenKey to avatarRenderState.expressions.jawOpen,
-                mouthSmileKey to avatarRenderState.expressions.mouthSmile,
-                trackingConfidenceKey to avatarRenderState.trackingConfidence,
-                isTrackingKey to avatarRenderState.isTracking,
-            ),
-        )
+        val frame = renderFrame(avatarRenderState, avatarScale, avatarOffset)
+        IOSAvatarRenderSinks.forEach { sink -> sink.updateRenderFrame(frame) }
     }
+
+    // 描画状態を 1 フレーム分の値にまとめる。倍率と位置はここで範囲内に収める。
+    internal fun renderFrame(
+        avatarRenderState: AvatarRenderState,
+        avatarScale: Float,
+        avatarOffset: AvatarOffset,
+    ): IOSAvatarRenderFrame = IOSAvatarRenderFrame(
+        avatarScale = avatarScale.sanitizedAvatarScale(),
+        avatarOffsetX = avatarOffset.x.sanitizedAvatarOffset(),
+        avatarOffsetY = avatarOffset.y.sanitizedAvatarOffset(),
+        headYawDegrees = avatarRenderState.rig.headYawDegrees,
+        headPitchDegrees = avatarRenderState.rig.headPitchDegrees,
+        headRollDegrees = avatarRenderState.rig.headRollDegrees,
+        bodySwayDegrees = avatarRenderState.rig.bodySwayDegrees,
+        bodyLeanDegrees = avatarRenderState.rig.bodyLeanDegrees,
+        leftEyeBlink = avatarRenderState.expressions.leftEyeBlink,
+        rightEyeBlink = avatarRenderState.expressions.rightEyeBlink,
+        jawOpen = avatarRenderState.expressions.jawOpen,
+        mouthSmile = avatarRenderState.expressions.mouthSmile,
+        trackingConfidence = avatarRenderState.trackingConfidence,
+        isTracking = avatarRenderState.isTracking,
+    )
 
     // UIKit interop views draw over sibling Compose content on iOS, so the native renderer must
     // clear to the selected solid background instead of relying on the Compose layer behind it.
     // While a background image is shown, the renderer clears to transparent ("Camera") so the image
     // drawn behind it by the camera preview container stays visible.
     fun publishBackgroundMode(backgroundMode: CameraBackgroundMode, isBackgroundImageActive: Boolean) {
-        val publishedMode = if (isBackgroundImageActive) transparentBackgroundModeName else backgroundMode.name
-        NSNotificationCenter.defaultCenter.postNotificationName(
-            avatarBackgroundDidChangeNotification,
-            null,
-            mapOf(backgroundModeKey to publishedMode),
-        )
+        val modeName = backgroundModeName(backgroundMode, isBackgroundImageActive)
+        IOSAvatarRenderSinks.forEach { sink -> sink.updateBackgroundMode(modeName) }
     }
+
+    // renderer へ渡す背景の名前。背景画像を出している間は透明でクリアさせる。
+    internal fun backgroundModeName(
+        backgroundMode: CameraBackgroundMode,
+        isBackgroundImageActive: Boolean,
+    ): String = if (isBackgroundImageActive) transparentBackgroundModeName else backgroundMode.name
 
     // Clears the native renderer when the current avatar selection leaves composition.
     fun publishClearedAvatar() {
-        NSNotificationCenter.defaultCenter.postNotificationName(avatarSelectionDidClearNotification, null, null)
+        IOSAvatarRenderSinks.forEach { sink -> sink.clearAvatar() }
     }
 
     // Keeps NaN or out-of-range scales from reaching the native renderer, which would otherwise
@@ -192,7 +146,7 @@ internal object IOSAvatarRenderInterop {
         else -> coerceIn(-MAX_AVATAR_OFFSET, MAX_AVATAR_OFFSET)
     }
 
-    // Copies avatar bytes into NSData so the host app can consume them via NotificationCenter.
+    // Copies avatar bytes into NSData so the host app can hand them to gltfio without another copy.
     @OptIn(BetaInteropApi::class, ExperimentalForeignApi::class)
     private fun ByteArray.toNSData(): NSData {
         if (isEmpty()) {
