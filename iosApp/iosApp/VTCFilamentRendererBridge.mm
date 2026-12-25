@@ -1,6 +1,8 @@
 #import "VTCFilamentRendererBridge.h"
 
 #import <QuartzCore/CAMetalLayer.h>
+// 骨の重み・腕の角度・回転行列は Kotlin の AvatarPoseSolver（commonMain）を使い、Android と同じ計算にする。
+#import <ComposeApp/ComposeApp.h>
 
 #if __has_include(<filament/Engine.h>)
 #define VTC_FILAMENT_HEADERS_AVAILABLE 1
@@ -178,16 +180,8 @@ constexpr float kMaxAvatarScale = 3.0f;
 // Matches MAX_AVATAR_OFFSET in the shared Compose avatar module.
 constexpr float kMaxAvatarOffset = 0.5f;
 
-// Relaxed arm pose keeps imported VRM avatars out of their bind/T-pose.
-constexpr float kRelaxedLeftArmRollDegrees = -75.0f;
-constexpr float kRelaxedRightArmRollDegrees = 75.0f;
-
-constexpr const char* kHeadBoneName = "head";
-constexpr const char* kNeckBoneName = "neck";
-constexpr const char* kChestBoneName = "chest";
-constexpr const char* kSpineBoneName = "spine";
-constexpr const char* kLeftUpperArmBoneName = "leftUpperArm";
-constexpr const char* kRightUpperArmBoneName = "rightUpperArm";
+// AvatarPoseSolver が書く column-major 4x4 行列の要素数。
+constexpr int32_t kPoseMatrixSize = 16;
 
 // GLB container layout, used to normalize the JSON chunk before handing it to gltfio.
 constexpr uint32_t kGlbMagic = 0x46546C67;
@@ -342,39 +336,15 @@ std::vector<uint8_t> normalizeJsonEscapedSlashes(const uint8_t* bytes, size_t si
     return output;
 }
 
-// Column-major yaw/pitch/roll composition matching AndroidAvatarRuntimeController.rotationMatrix.
-mat4f rotationMatrix(float yawDegrees, float pitchDegrees, float rollDegrees) {
-    const float yaw = static_cast<float>(toRadians(yawDegrees));
-    const float pitch = static_cast<float>(toRadians(pitchDegrees));
-    const float roll = static_cast<float>(toRadians(rollDegrees));
-
-    const float cy = std::cos(yaw);
-    const float sy = std::sin(yaw);
-    const float cp = std::cos(pitch);
-    const float sp = std::sin(pitch);
-    const float cr = std::cos(roll);
-    const float sr = std::sin(roll);
-
-    const mat4f yawMatrix{
-        float4{cy, 0.0f, -sy, 0.0f},
-        float4{0.0f, 1.0f, 0.0f, 0.0f},
-        float4{sy, 0.0f, cy, 0.0f},
-        float4{0.0f, 0.0f, 0.0f, 1.0f},
+// AvatarPoseSolver が KotlinFloatArray に書いた column-major の値を、Filament の行列へ写す。
+mat4f matrixFromColumnMajor(ComposeAppKotlinFloatArray* values) {
+    const auto at = [values](int32_t index) { return [values getIndex:index]; };
+    return mat4f{
+        float4{at(0), at(1), at(2), at(3)},
+        float4{at(4), at(5), at(6), at(7)},
+        float4{at(8), at(9), at(10), at(11)},
+        float4{at(12), at(13), at(14), at(15)},
     };
-    const mat4f pitchMatrix{
-        float4{1.0f, 0.0f, 0.0f, 0.0f},
-        float4{0.0f, cp, sp, 0.0f},
-        float4{0.0f, -sp, cp, 0.0f},
-        float4{0.0f, 0.0f, 0.0f, 1.0f},
-    };
-    const mat4f rollMatrix{
-        float4{cr, sr, 0.0f, 0.0f},
-        float4{-sr, cr, 0.0f, 0.0f},
-        float4{0.0f, 0.0f, 1.0f, 0.0f},
-        float4{0.0f, 0.0f, 0.0f, 1.0f},
-    };
-
-    return yawMatrix * (pitchMatrix * rollMatrix);
 }
 
 // VRM 0.x defines visual forward as -Z, while this renderer (and VRM 1.0) uses +Z as
@@ -409,8 +379,7 @@ struct SceneFraming {
 struct PoseBinding {
     Entity entity;
     mat4f baseLocalTransform;
-    float rotationWeight;
-    float swayWeight;
+    ComposeAppAvatarPoseBoneWeight* weight;
 };
 
 struct ArmPoseBinding {
@@ -779,44 +748,30 @@ private:
             isVrm0 ? vrm0ToRendererCoordinates() : identityMatrix());
     }
 
-    // Mirrors AndroidAvatarRuntimeController.createPoseBindings: head carries the rotation weight
-    // of any joint the model is missing, so tracking still moves an incompletely rigged avatar.
+    // 骨の重みと腕の角度は AvatarPoseSolver に決めさせ、ここでは Filament の entity へ結びつけるだけにする。
+    // 頭が無いモデルは AvatarPoseSolver が空を返すので、これまでどおり腕も含めて何も動かさない。
     void createPoseBindings(const std::vector<std::pair<std::string, std::string>>& humanoidBones,
                             bool isVrm0) {
-        struct BoneWeight {
-            const char* name;
-            float rotationWeight;
-            float swayWeight;
-        };
-        const BoneWeight specs[] = {
-            {kHeadBoneName, 0.82f, 0.0f},
-            {kNeckBoneName, 0.18f, 0.32f},
-            {kChestBoneName, 0.0f, 0.72f},
-            {kSpineBoneName, 0.0f, 0.55f},
-        };
-
         TransformManager& transformManager = mEngine->getTransformManager();
         std::unordered_map<std::string, Entity> boneEntities;
+        NSMutableSet<NSString*>* availableBones = [NSMutableSet set];
         for (const auto& bone : humanoidBones) {
             const Entity entity = entityForNodeName(bone.second);
             if (!entity.isNull()) {
                 boneEntities.emplace(bone.first, entity);
+                [availableBones addObject:[NSString stringWithUTF8String:bone.first.c_str()]];
             }
         }
 
-        if (boneEntities.find(kHeadBoneName) == boneEntities.end()) {
+        ComposeAppAvatarPoseSolver* solver = ComposeAppAvatarPoseSolver.shared;
+        NSArray<ComposeAppAvatarPoseBoneWeight*>* weights =
+            [solver poseBoneWeightsAvailableBones:availableBones];
+        if (weights.count == 0) {
             return;
         }
 
-        float missingRotationWeight = 0.0f;
-        for (const BoneWeight& spec : specs) {
-            if (boneEntities.find(spec.name) == boneEntities.end()) {
-                missingRotationWeight += spec.rotationWeight;
-            }
-        }
-
-        for (const BoneWeight& spec : specs) {
-            const auto found = boneEntities.find(spec.name);
+        for (ComposeAppAvatarPoseBoneWeight* weight in weights) {
+            const auto found = boneEntities.find(std::string(weight.boneName.UTF8String));
             if (found == boneEntities.end()) {
                 continue;
             }
@@ -824,21 +779,17 @@ private:
             if (!transformInstance) {
                 continue;
             }
-            const float extraWeight = std::strcmp(spec.name, kHeadBoneName) == 0 ? missingRotationWeight : 0.0f;
             mPoseBindings.push_back(PoseBinding{
                 found->second,
                 transformManager.getTransform(transformInstance),
-                spec.rotationWeight + extraWeight,
-                spec.swayWeight,
+                weight,
             });
         }
 
-        const std::pair<const char*, float> armSpecs[] = {
-            {kLeftUpperArmBoneName, kRelaxedLeftArmRollDegrees * (isVrm0 ? -1.0f : 1.0f)},
-            {kRightUpperArmBoneName, kRelaxedRightArmRollDegrees * (isVrm0 ? -1.0f : 1.0f)},
-        };
-        for (const auto& spec : armSpecs) {
-            const auto found = boneEntities.find(spec.first);
+        ComposeAppVrmSpecVersion* specVersion =
+            isVrm0 ? ComposeAppVrmSpecVersion.vrm0 : ComposeAppVrmSpecVersion.vrm1;
+        for (ComposeAppAvatarArmRoll* armRoll in [solver relaxedArmRollsSpecVersion:specVersion]) {
+            const auto found = boneEntities.find(std::string(armRoll.boneName.UTF8String));
             if (found == boneEntities.end()) {
                 continue;
             }
@@ -849,7 +800,7 @@ private:
             mArmPoseBindings.push_back(ArmPoseBinding{
                 found->second,
                 transformManager.getTransform(transformInstance),
-                spec.second,
+                armRoll.rollDegrees,
             });
         }
     }
@@ -900,18 +851,22 @@ private:
             return;
         }
         TransformManager& transformManager = mEngine->getTransformManager();
+        // 向きを renderer の座標へ合わせるのは iOS 側の役目で、骨への配分は AvatarPoseSolver に任せる。
+        ComposeAppAvatarRigState* rig = [[ComposeAppAvatarRigState alloc]
+            initWithHeadYawDegrees:mirroredTrackingAngle(mHeadYawDegrees)
+                  headPitchDegrees:rendererPitchAngle(mHeadPitchDegrees, mIsVrm0)
+                   headRollDegrees:mirroredTrackingAngle(mHeadRollDegrees)
+                   bodySwayDegrees:mirroredTrackingAngle(mBodySwayDegrees)
+                   bodyLeanDegrees:rendererPitchAngle(mBodyLeanDegrees, mIsVrm0)];
+        ComposeAppAvatarPoseSolver* solver = ComposeAppAvatarPoseSolver.shared;
+        ComposeAppKotlinFloatArray* rotationScratch = poseRotationScratch();
         for (const PoseBinding& binding : mPoseBindings) {
             const auto instance = transformManager.getInstance(binding.entity);
             if (!instance) {
                 continue;
             }
-            const mat4f rotation = rotationMatrix(
-                mirroredTrackingAngle(mHeadYawDegrees) * binding.rotationWeight +
-                    mirroredTrackingAngle(mBodySwayDegrees) * binding.swayWeight,
-                rendererPitchAngle(mHeadPitchDegrees, mIsVrm0) * binding.rotationWeight +
-                    rendererPitchAngle(mBodyLeanDegrees, mIsVrm0) * binding.swayWeight,
-                mirroredTrackingAngle(mHeadRollDegrees) * binding.rotationWeight -
-                    mirroredTrackingAngle(mBodySwayDegrees) * binding.swayWeight * 0.35f);
+            [solver writeBoneRotationMatrixRig:rig weight:binding.weight destination:rotationScratch];
+            const mat4f rotation = matrixFromColumnMajor(rotationScratch);
             transformManager.setTransform(instance, binding.baseLocalTransform * rotation);
         }
     }
@@ -921,14 +876,27 @@ private:
             return;
         }
         TransformManager& transformManager = mEngine->getTransformManager();
+        ComposeAppKotlinFloatArray* rotationScratch = poseRotationScratch();
         for (const ArmPoseBinding& binding : mArmPoseBindings) {
             const auto instance = transformManager.getInstance(binding.entity);
             if (!instance) {
                 continue;
             }
-            const mat4f rotation = rotationMatrix(0.0f, 0.0f, binding.rollDegrees);
+            [ComposeAppAvatarPoseSolver.shared writeRotationMatrixYawDegrees:0.0f
+                                                                pitchDegrees:0.0f
+                                                                 rollDegrees:binding.rollDegrees
+                                                                 destination:rotationScratch];
+            const mat4f rotation = matrixFromColumnMajor(rotationScratch);
             transformManager.setTransform(instance, binding.baseLocalTransform * rotation);
         }
+    }
+
+    // 毎フレームの回転行列の書き込み先。配列を作り直さないよう 1 つを使い回す。
+    ComposeAppKotlinFloatArray* poseRotationScratch() {
+        if (mPoseRotationScratch == nil) {
+            mPoseRotationScratch = [ComposeAppKotlinFloatArray arrayWithSize:kPoseMatrixSize];
+        }
+        return mPoseRotationScratch;
     }
 
     void applyExpressions() {
@@ -1041,6 +1009,7 @@ private:
     gltfio::FilamentAsset* mAsset = nullptr;
     std::vector<PoseBinding> mPoseBindings;
     std::vector<ArmPoseBinding> mArmPoseBindings;
+    ComposeAppKotlinFloatArray* mPoseRotationScratch = nil;
     std::vector<ExpressionBinding> mExpressionBindings;
     std::unordered_map<Entity, std::vector<float>, Entity::Hasher> mMorphWeights;
     SceneFraming mFraming;
