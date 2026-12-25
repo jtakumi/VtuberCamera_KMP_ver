@@ -78,20 +78,23 @@ data class IOSAvatarRenderFrame(
  *
  * host view ごとに renderer があるため、複数の sink を登録できる。登録・解除・配信はどれも
  * main thread からだけ行われるので、追加の同期は行わない。
+ *
+ * sink は Swift のオブジェクトで、Kotlin へ渡るたびに参照が同一になるとは限らない。そのため同じ sink かは
+ * `===` ではなく `==`（Objective-C の isEqual:。NSObject の既定はポインタの比較）で判断する。
  */
 object IOSAvatarRenderSinks {
     private val sinks = mutableListOf<AvatarRenderSink>()
 
     // 同じ sink を二重に登録しても、配信は 1 回にする。
     fun register(sink: AvatarRenderSink) {
-        if (sinks.none { it === sink }) {
+        if (sinks.none { it == sink }) {
             sinks += sink
         }
     }
 
     // 登録されていない sink を解除しても何もしない。
     fun unregister(sink: AvatarRenderSink) {
-        sinks.removeAll { it === sink }
+        sinks.removeAll { it == sink }
     }
 
     // 配信中に sink が登録・解除されても安全なよう、その時点の一覧をコピーしてから呼ぶ。
@@ -100,5 +103,5 @@ object IOSAvatarRenderSinks {
     }
 
     // [sink] が登録されているか。iosApp 側で接続・切断を確かめるために使う。
-    fun isRegistered(sink: AvatarRenderSink): Boolean = sinks.any { it === sink }
+    fun isRegistered(sink: AvatarRenderSink): Boolean = sinks.any { it == sink }
 }
