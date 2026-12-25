@@ -389,6 +389,8 @@ actual fun AvatarBodyOverlay(
     backgroundMode: CameraBackgroundMode,
     isBackgroundImageActive: Boolean,
     onAvatarRenderLoadFailed: (AvatarAssetHandle, org.jetbrains.compose.resources.StringResource) -> Unit,
+    // iOS は写真の合成で IOSAvatarRenderHost の host view を直接読むため、ここでは使わない。
+    platformBridge: CameraPlatformBridge,
     modifier: Modifier,
 ) {
     LaunchedEffect(avatarSelection.assetHandle) {
