@@ -190,15 +190,14 @@ internal class AndroidCameraRepository(
                 if (uprightBitmap !== cameraBitmap) cameraBitmap.recycle()
 
                 try {
-                    val composedBitmap = avatarBitmap?.let {
-                        compositePhoto(
-                            cameraBitmap = uprightBitmap,
-                            avatarBitmap = it,
-                            backgroundColor = backgroundColor,
-                            backgroundImage = backgroundBitmap,
-                            backgroundImageCrop = backgroundImageSettings.crop,
-                        )
-                    } ?: uprightBitmap
+                    // プレビューはアバターの有無に関わらず背景でカメラ映像を隠すため、写真も常に背景を合成する。
+                    val composedBitmap = compositePhoto(
+                        cameraBitmap = uprightBitmap,
+                        avatarBitmap = avatarBitmap,
+                        backgroundColor = backgroundColor,
+                        backgroundImage = backgroundBitmap,
+                        backgroundImageCrop = backgroundImageSettings.crop,
+                    )
                     try {
                         photoBitmapSaver(composedBitmap)
                     } finally {
