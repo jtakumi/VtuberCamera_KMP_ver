@@ -1,0 +1,4 @@
+interface:
+  display_name: "ストアのビルド更新"
+  short_description: "App Store Connect・Google Play のビルド作成とアップロードを実行"
+  default_prompt: "$store-build-update を使って、このプロジェクトの iOS と Android のビルドをストアへアップロードしてください。"
