@@ -38,5 +38,6 @@ expect fun AvatarBodyOverlay(
     backgroundMode: CameraBackgroundMode,
     isBackgroundImageActive: Boolean,
     onAvatarRenderLoadFailed: (AvatarAssetHandle, StringResource) -> Unit,
+    platformBridge: CameraPlatformBridge,
     modifier: Modifier = Modifier,
 )

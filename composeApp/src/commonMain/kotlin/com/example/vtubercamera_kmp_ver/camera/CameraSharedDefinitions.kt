@@ -1,5 +1,6 @@
 package com.example.vtubercamera_kmp_ver.camera
 
+import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import com.example.vtubercamera_kmp_ver.camera.video.VideoRecordingAudioOptions
 import kotlinx.coroutines.flow.Flow
 import org.jetbrains.compose.resources.StringResource
@@ -143,7 +144,8 @@ interface CameraRepository {
 
     fun observePhotoCaptureState(): Flow<PhotoCaptureState>
 
-    suspend fun capturePhoto(): Result<String?>
+    // [background] を合成して写真を撮る。背景は撮影の瞬間の値を呼び出し元が渡す。
+    suspend fun capturePhoto(background: PhotoCaptureBackground): Result<String?>
 
     fun observeVideoRecordingState(): Flow<VideoRecordingState>
 

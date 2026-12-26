@@ -12,6 +12,7 @@ import com.example.vtubercamera_kmp_ver.camera.facetracking.FaceTrackingPresente
 import com.example.vtubercamera_kmp_ver.camera.gesture.PinchGestureController
 import com.example.vtubercamera_kmp_ver.camera.permission.CameraPermissionCoordinator
 import com.example.vtubercamera_kmp_ver.camera.permission.PermissionChange
+import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureController
 import com.example.vtubercamera_kmp_ver.camera.session.CameraSessionController
 import com.example.vtubercamera_kmp_ver.camera.settings.BackgroundImageCrop
@@ -311,9 +312,16 @@ class CameraViewModel(
         videoRecordingController.onToggleRecording()
     }
 
+    // シャッターを押した瞬間の背景（単色と背景画像）を撮影処理へ渡す。
     fun onCapturePhoto() {
         videoRecordingController.onOutcomeAcknowledged()
-        photoCaptureController.capturePhoto()
+        val currentState = _uiState.value
+        photoCaptureController.capturePhoto(
+            PhotoCaptureBackground(
+                mode = currentState.background.mode,
+                image = currentState.settings.settings.backgroundImage,
+            ),
+        )
     }
 
     fun onDismissFilePickerError() {

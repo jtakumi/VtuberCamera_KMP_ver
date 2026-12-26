@@ -56,26 +56,25 @@ import com.example.vtubercamera_kmp_ver.camera.avatar.AvatarOffset
 import com.example.vtubercamera_kmp_ver.camera.background.CameraBackgroundMode
 import com.example.vtubercamera_kmp_ver.camera.capturemode.CameraCaptureMode
 import com.example.vtubercamera_kmp_ver.camera.gesture.PinchGestureTarget
-import com.example.vtubercamera_kmp_ver.camera.permission.CameraPermissionUiState
-import com.example.vtubercamera_kmp_ver.camera.session.CameraSessionUiState
 import com.example.vtubercamera_kmp_ver.camera.settings.BackgroundImageSettings
 import com.example.vtubercamera_kmp_ver.camera.settings.CameraSettingsActions
-import com.example.vtubercamera_kmp_ver.camera.settings.CameraSettingsUiState
 import com.example.vtubercamera_kmp_ver.camera.settings.LocalStoredMediaReader
 import com.example.vtubercamera_kmp_ver.camera.settings.PickedMediaKind
 import com.example.vtubercamera_kmp_ver.camera.ui.CAMERA_CAPTURE_BAR_HEIGHT
 import com.example.vtubercamera_kmp_ver.camera.ui.CameraBackgroundImageLayer
 import com.example.vtubercamera_kmp_ver.camera.ui.CameraCaptureBar
+import com.example.vtubercamera_kmp_ver.camera.ui.CameraMessageBanner
 import com.example.vtubercamera_kmp_ver.camera.ui.CameraSettingsDialog
 import com.example.vtubercamera_kmp_ver.camera.ui.CameraTopBar
 import com.example.vtubercamera_kmp_ver.camera.ui.CameraUiHideButton
+import com.example.vtubercamera_kmp_ver.camera.ui.RecordingSavingOverlay
 import com.example.vtubercamera_kmp_ver.camera.ui.overlayGlassTone
+import com.example.vtubercamera_kmp_ver.camera.ui.rememberVisibleCameraMessage
 import com.example.vtubercamera_kmp_ver.theme.rememberLiquidGlassAppearance
 import com.example.vtubercamera_kmp_ver.theme.LiquidGlassAppearance
 import com.example.vtubercamera_kmp_ver.theme.LiquidGlassCornerStyle
 import com.example.vtubercamera_kmp_ver.theme.LiquidGlassSurface
 import com.example.vtubercamera_kmp_ver.theme.spacing
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -88,7 +87,6 @@ import vtubercamera_kmp_ver.composeapp.generated.resources.camera_permission_req
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_retry_button
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_ui_show_action
 import vtubercamera_kmp_ver.composeapp.generated.resources.camera_video_stop_action
-import vtubercamera_kmp_ver.composeapp.generated.resources.camera_video_saving
 
 /**
  * 共有 camera route を構成し、必要に応じて renderer layer へ custom renderer host を注入する。
@@ -181,22 +179,9 @@ fun CameraRoute(
     ) {
         CameraScreen(
             platformBridge = repositories.platformBridge,
-            session = uiState.session,
-            permission = uiState.permission,
-            zoom = uiState.zoom,
-            photoCapture = uiState.photoCapture,
-            captureMode = uiState.captureMode.mode,
-            videoRecording = uiState.videoRecording,
+            state = uiState.toCameraScreenState(),
             avatarRenderState = cameraViewModel.avatarRenderState,
-            avatarSelection = uiState.avatarSelection.avatarSelection,
-            filePickerErrorMessageRes = uiState.avatarSelection.filePickerErrorMessageRes,
-            avatarScale = uiState.avatarScale.currentAvatarScale,
-            avatarOffset = uiState.avatarPosition.offset,
-            backgroundMode = uiState.background.mode,
-            settings = uiState.settings,
             settingsActions = settingsActions,
-            pinchTarget = uiState.effectivePinchTarget,
-            isUiHidden = uiState.uiVisibility.isHidden,
             actions = screenActions,
             modifier = modifier,
             rendererHost = rendererHost,
@@ -207,14 +192,17 @@ fun CameraRoute(
 /**
  * 共有 camera screen を描画し、必要に応じて renderer layer へ custom renderer host を注入する。
  *
- * [isUiHidden] が true のあいだは UI 非表示モードとして操作 UI を描かない。このとき画面のどこを
+ * 描く状態は [state] にまとめて受け取る。毎フレーム変わるアバターの描画状態だけは [avatarRenderState] として
+ * 別に受け取り、アバターの描画レイヤーでだけ読む。
+ *
+ * [CameraScreenState.isUiHidden] が true のあいだは UI 非表示モードとして操作 UI を描かない。このとき画面のどこを
  * タップしても [CameraScreenActions.onShowUi] が呼ばれて操作 UI へ戻れる。[CameraScreenActions.onHideUi] は
  * 操作 UI 上の非表示ボタンから呼ばれる。
  *
- * 動画の録画は画面そのものを撮るため、[videoRecording] が進行中のあいだは [isUiHidden] によらず操作 UI を
+ * 動画の録画は画面そのものを撮るため、録画が進行中のあいだは UI 非表示モードによらず操作 UI を
  * 描かず、映像へ映り込まないようにする。このとき画面タップは録画の停止（[CameraScreenActions.onToggleVideoRecording]）になる。
  *
- * 設定画面は操作 UI の設定ボタンから開く。[settings] は設定画面と背景画像の描画に使う設定の状態で、
+ * 設定画面は操作 UI の設定ボタンから開く。[CameraScreenState.settings] は設定画面と背景画像の描画に使う設定の状態で、
  * 設定画面の操作は [settingsActions] を通じて伝える。カメラ画面そのものの操作は [actions] にまとめて渡す。
  *
  * @param rendererHost custom renderer slot の実装。既定値は [defaultCameraRendererHost] で、
@@ -223,41 +211,22 @@ fun CameraRoute(
 @Composable
 fun CameraScreen(
     platformBridge: CameraPlatformBridge,
-    session: CameraSessionUiState,
-    permission: CameraPermissionUiState,
-    zoom: CameraZoomUiState,
-    photoCapture: PhotoCaptureState,
-    captureMode: CameraCaptureMode,
-    videoRecording: VideoRecordingState,
+    state: CameraScreenState,
     avatarRenderState: StateFlow<AvatarRenderState>,
-    avatarSelection: AvatarSelectionData?,
-    filePickerErrorMessageRes: StringResource?,
-    avatarScale: Float,
-    avatarOffset: AvatarOffset,
-    backgroundMode: CameraBackgroundMode,
-    settings: CameraSettingsUiState,
     settingsActions: CameraSettingsActions,
-    pinchTarget: PinchGestureTarget,
-    isUiHidden: Boolean,
     actions: CameraScreenActions,
     modifier: Modifier = Modifier,
     rendererHost: CameraRendererHost = defaultCameraRendererHost,
 ) {
-    val glass = rememberLiquidGlassAppearance(backgroundMode.overlayGlassTone)
+    val session = state.session
+    val permission = state.permission
+    val glass = rememberLiquidGlassAppearance(state.backgroundMode.overlayGlassTone)
     val previewError = session.previewState as? PreviewState.Error
-    val cameraMessage = photoCapture.toCameraMessage()
-        ?: videoRecording.toCameraMessage()
+    val cameraMessage = state.capture.photoCapture.toCameraMessage()
+        ?: state.capture.videoRecording.toCameraMessage()
         // 権限拒否は専用の画面で案内するため、バナーは出さない。
         ?: session.message?.takeUnless { session.errorState == CameraError.PermissionDenied }
-    var visibleCameraMessage by remember { mutableStateOf<CameraMessage?>(null) }
-
-    LaunchedEffect(cameraMessage) {
-        visibleCameraMessage = cameraMessage
-        if (cameraMessage != null) {
-            delay(CAMERA_MESSAGE_DURATION_MILLIS)
-            visibleCameraMessage = null
-        }
-    }
+    val visibleCameraMessage = rememberVisibleCameraMessage(cameraMessage)
 
     Box(
         modifier = modifier
@@ -279,21 +248,10 @@ fun CameraScreen(
 
             permission.permissionState == PermissionState.Granted -> CameraPreviewState(
                 platformBridge = platformBridge,
-                lensFacing = session.lensFacing,
-                zoomScale = zoom.currentCameraZoomRatio,
-                backgroundMode = backgroundMode,
-                settings = settings,
-                settingsActions = settingsActions,
-                avatarSelection = avatarSelection,
+                state = state,
                 avatarRenderState = avatarRenderState,
-                avatarScale = avatarScale,
-                avatarOffset = avatarOffset,
-                pinchTarget = pinchTarget,
+                settingsActions = settingsActions,
                 glass = glass,
-                photoCapture = photoCapture,
-                captureMode = captureMode,
-                videoRecording = videoRecording,
-                isUiHidden = isUiHidden,
                 rendererHost = rendererHost,
                 actions = actions,
             )
@@ -317,7 +275,7 @@ fun CameraScreen(
             )
         }
 
-        filePickerErrorMessageRes?.let { messageRes ->
+        state.avatar.filePickerErrorMessageRes?.let { messageRes ->
             GlassErrorDialog(
                 onDismissRequest = actions.onDismissFilePickerError,
                 title = stringResource(Res.string.avatar_error_dialog_title),
@@ -328,8 +286,6 @@ fun CameraScreen(
         }
     }
 }
-
-private const val CAMERA_MESSAGE_DURATION_MILLIS = 3_000L
 
 // 画面の大きさが決まる前に使う縦横比。縦向きの一般的なスマートフォンに合わせる。
 private const val DEFAULT_SCREEN_ASPECT_RATIO = 9f / 19.5f
@@ -344,24 +300,25 @@ private const val CAMERA_CONTROLS_LAYER_Z_INDEX = 3f
 @Composable
 private fun CameraPreviewState(
     platformBridge: CameraPlatformBridge,
-    lensFacing: CameraLensFacing,
-    zoomScale: Float,
-    backgroundMode: CameraBackgroundMode,
-    settings: CameraSettingsUiState,
-    settingsActions: CameraSettingsActions,
-    avatarSelection: AvatarSelectionData?,
+    state: CameraScreenState,
     avatarRenderState: StateFlow<AvatarRenderState>,
-    avatarScale: Float,
-    avatarOffset: AvatarOffset,
-    pinchTarget: PinchGestureTarget,
+    settingsActions: CameraSettingsActions,
     glass: LiquidGlassAppearance,
-    photoCapture: PhotoCaptureState,
-    captureMode: CameraCaptureMode,
-    videoRecording: VideoRecordingState,
-    isUiHidden: Boolean,
     rendererHost: CameraRendererHost,
     actions: CameraScreenActions,
 ) {
+    val lensFacing = state.session.lensFacing
+    val zoomScale = state.zoom.currentCameraZoomRatio
+    val backgroundMode = state.backgroundMode
+    val settings = state.settings
+    val avatarSelection = state.avatar.selection
+    val avatarScale = state.avatar.scale
+    val avatarOffset = state.avatar.offset
+    val pinchTarget = state.avatar.pinchTarget
+    val photoCapture = state.capture.photoCapture
+    val captureMode = state.capture.mode
+    val videoRecording = state.capture.videoRecording
+    val isUiHidden = state.isUiHidden
     val avatarPreview = avatarSelection?.preview
     val showUiActionLabel = stringResource(Res.string.camera_ui_show_action)
     val stopRecordingActionLabel = stringResource(Res.string.camera_video_stop_action)
@@ -401,6 +358,7 @@ private fun CameraPreviewState(
             backgroundMode = backgroundMode,
             isBackgroundImageActive = settings.settings.backgroundImage.image != null,
             onAvatarRenderLoadFailed = actions.onAvatarRenderLoadFailed,
+            platformBridge = platformBridge,
             rendererHost = rendererHost,
         )
         // ピンチジェスチャーを検出する透明オーバーレイ。ボタンより下に配置して操作を妨げない。
@@ -472,33 +430,10 @@ private fun CameraPreviewState(
         }
 
         if (videoRecording == VideoRecordingState.Finalizing) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(CAMERA_CONTROLS_LAYER_Z_INDEX + 1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                LiquidGlassSurface(
-                    appearance = glass,
-                    cornerStyle = LiquidGlassCornerStyle.Rounded(MaterialTheme.spacing.md),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = MaterialTheme.spacing.xl,
-                            vertical = MaterialTheme.spacing.lg,
-                        ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.md),
-                    ) {
-                        CircularProgressIndicator(color = glass.style.contentColor)
-                        Text(
-                            text = stringResource(Res.string.camera_video_saving),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = glass.style.contentColor,
-                        )
-                    }
-                }
-            }
+            RecordingSavingOverlay(
+                glass = glass,
+                modifier = Modifier.zIndex(CAMERA_CONTROLS_LAYER_Z_INDEX + 1f),
+            )
         }
     }
 }
@@ -622,6 +557,7 @@ private fun BoxScope.CameraRendererLayer(
     backgroundMode: CameraBackgroundMode,
     isBackgroundImageActive: Boolean,
     onAvatarRenderLoadFailed: (AvatarAssetHandle, StringResource) -> Unit,
+    platformBridge: CameraPlatformBridge,
     rendererHost: CameraRendererHost = defaultCameraRendererHost,
 ) {
     // renderer host は avatar 選択済みのときだけ差し込む。
@@ -638,6 +574,7 @@ private fun BoxScope.CameraRendererLayer(
                 backgroundMode = backgroundMode,
                 isBackgroundImageActive = isBackgroundImageActive,
                 onAvatarRenderLoadFailed = onAvatarRenderLoadFailed,
+                platformBridge = platformBridge,
                 // アバターの表示可能領域は画面全体。拡大しても操作 UI に隠されるだけで
                 // 画面外へ切り取られないよう、余白を持たせずに全面へ広げる。
                 modifier = Modifier
@@ -676,6 +613,8 @@ data class RendererHostSlotState(
     val backgroundMode: CameraBackgroundMode,
     /** 背景画像を表示中か。true のとき、native renderer は単色で塗りつぶさず背面の画像を見せる。 */
     val isBackgroundImageActive: Boolean,
+    /** renderer がデータ層へ準備を知らせる口。Android では写真へ合成するアバターの読み出し口を渡す。 */
+    val platformBridge: CameraPlatformBridge,
 )
 
 /**
@@ -711,6 +650,7 @@ private fun DefaultAvatarRendererHost(
         backgroundMode = state.backgroundMode,
         isBackgroundImageActive = state.isBackgroundImageActive,
         onAvatarRenderLoadFailed = state.onAvatarRenderLoadFailed,
+        platformBridge = state.platformBridge,
         modifier = state.modifier,
     )
 }
@@ -804,35 +744,6 @@ private fun BoxScope.CameraUiLayer(
                 end = MaterialTheme.spacing.lg,
             ),
     )
-}
-
-@Composable
-private fun CameraMessageBanner(
-    message: CameraMessage,
-    glass: LiquidGlassAppearance,
-    modifier: Modifier = Modifier,
-) {
-    LiquidGlassSurface(
-        appearance = glass,
-        cornerStyle = LiquidGlassCornerStyle.Rounded(MaterialTheme.spacing.md),
-        modifier = modifier,
-    ) {
-        Text(
-            text = stringResource(
-                message.messageRes,
-                *message.formatArgs.toTypedArray(),
-            ),
-            modifier = Modifier.padding(
-                horizontal = MaterialTheme.spacing.md,
-                vertical = MaterialTheme.spacing.sm,
-            ),
-            color = if (message.type == CameraMessageType.Error) {
-                MaterialTheme.colorScheme.error
-            } else {
-                glass.style.contentColor
-            },
-        )
-    }
 }
 
 @Composable

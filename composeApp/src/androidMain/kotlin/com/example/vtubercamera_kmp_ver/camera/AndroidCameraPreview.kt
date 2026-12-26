@@ -1,5 +1,6 @@
 package com.example.vtubercamera_kmp_ver.camera
 
+import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import android.Manifest
 import android.content.Context
 import android.app.Activity
@@ -196,13 +197,11 @@ actual fun CameraPreviewHost(
         return
     }
 
+    // backgroundMode と backgroundImage は iOS が native view の内側で背景を描くための値。Android は背景を
+    // Compose 側で描き、写真の背景は撮影時に CameraRepository.capturePhoto へ渡すので、ここでは使わない。
     val bridge = remember(platformBridge) { platformBridge.requireAndroidBridge() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    SideEffect {
-        bridge.onPlatformBackgroundModeChanged(backgroundMode)
-        bridge.onPlatformBackgroundImageChanged(backgroundImage)
-    }
     val cameraProviderFuture = remember(context) { ProcessCameraProvider.getInstance(context) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val onFaceTrackingFrameChangedState = rememberUpdatedState(onFaceTrackingFrameChanged)
@@ -469,14 +468,17 @@ actual fun AvatarBodyOverlay(
     backgroundMode: CameraBackgroundMode,
     isBackgroundImageActive: Boolean,
     onAvatarRenderLoadFailed: (AvatarAssetHandle, StringResource) -> Unit,
+    platformBridge: CameraPlatformBridge,
     modifier: Modifier,
 ) {
+    val bridge = remember(platformBridge) { platformBridge.requireAndroidBridge() }
     AvatarRendererHostView(
         avatarSelection = avatarSelection,
         avatarRenderState = avatarRenderState,
         avatarScale = avatarScale,
         avatarOffset = avatarOffset,
         onAvatarRenderLoadFailed = onAvatarRenderLoadFailed,
+        platformBridge = bridge,
         modifier = modifier.fillMaxSize(),
     )
 }
@@ -488,6 +490,7 @@ private fun AvatarRendererHostView(
     avatarScale: Float,
     avatarOffset: AvatarOffset,
     onAvatarRenderLoadFailed: (AvatarAssetHandle, StringResource) -> Unit,
+    platformBridge: AndroidCameraPlatformBridge,
     modifier: Modifier = Modifier,
 ) {
     AndroidFilamentAvatarHost(
@@ -501,6 +504,7 @@ private fun AvatarRendererHostView(
                 throwable.toAvatarRenderErrorMessageRes(),
             )
         },
+        platformBridge = platformBridge,
         modifier = modifier,
     )
 }
@@ -591,7 +595,8 @@ private fun createMockCameraRepositories(): CameraRepositories {
 
             override fun observePreviewState(): Flow<PreviewState> = emptyFlow()
             override fun observePhotoCaptureState(): Flow<PhotoCaptureState> = emptyFlow()
-            override suspend fun capturePhoto(): Result<String?> = Result.success(null)
+            override suspend fun capturePhoto(background: PhotoCaptureBackground): Result<String?> =
+                Result.success(null)
             override fun observeVideoRecordingState(): Flow<VideoRecordingState> = emptyFlow()
             override suspend fun startVideoRecording(audioOptions: VideoRecordingAudioOptions): Result<Unit> =
                 Result.success(Unit)

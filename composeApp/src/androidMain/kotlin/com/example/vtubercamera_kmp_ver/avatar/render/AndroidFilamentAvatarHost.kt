@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.vtubercamera_kmp_ver.avatar.state.AvatarRenderState
+import com.example.vtubercamera_kmp_ver.camera.AndroidCameraPlatformBridge
 import com.example.vtubercamera_kmp_ver.camera.AvatarSelectionData
 import com.example.vtubercamera_kmp_ver.camera.avatar.AvatarOffset
 import kotlinx.coroutines.isActive
@@ -21,6 +22,7 @@ internal fun AndroidFilamentAvatarHost(
     avatarScale: Float,
     avatarOffset: AvatarOffset,
     onAvatarLoadFailure: (AvatarAssetLoadException) -> Unit,
+    platformBridge: AndroidCameraPlatformBridge,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -55,6 +57,16 @@ internal fun AndroidFilamentAvatarHost(
     DisposableEffect(renderer) {
         onDispose {
             renderer.destroy()
+        }
+    }
+
+    // 写真へ合成するアバターの読み出し口をデータ層へ渡す。後に書いた effect ほど先に破棄されるため、
+    // renderer を破棄する前に読み出し口を外せる。
+    DisposableEffect(renderer, platformBridge) {
+        val frameSource = AndroidAvatarFrameSource(renderer::captureAvatarBitmap)
+        platformBridge.onPlatformAvatarFrameSourceReady(frameSource)
+        onDispose {
+            platformBridge.onPlatformAvatarFrameSourceReleased(frameSource)
         }
     }
 }

@@ -10,6 +10,7 @@ import com.example.vtubercamera_kmp_ver.camera.PermissionState
 import com.example.vtubercamera_kmp_ver.camera.PhotoCaptureState
 import com.example.vtubercamera_kmp_ver.camera.PreviewState
 import com.example.vtubercamera_kmp_ver.camera.VideoRecordingState
+import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import com.example.vtubercamera_kmp_ver.camera.settings.BgmPlayer
 import com.example.vtubercamera_kmp_ver.camera.settings.CameraSettings
 import com.example.vtubercamera_kmp_ver.camera.settings.CameraSettingsPlatform
@@ -56,6 +57,7 @@ internal class FakeCameraRepository(
     val resolveInitialLensRequests = mutableListOf<CameraLensFacing>()
     val startVideoRecordingRequests = mutableListOf<VideoRecordingAudioOptions>()
     val setZoomRatioRequests = mutableListOf<Float>()
+    val capturedPhotoBackgrounds = mutableListOf<PhotoCaptureBackground>()
 
     override suspend fun startPreview(lensFacing: CameraLensFacing): Result<CameraLensFacing> {
         startPreviewCallCount += 1
@@ -85,7 +87,8 @@ internal class FakeCameraRepository(
         return photoCaptureState.asStateFlow()
     }
 
-    override suspend fun capturePhoto(): Result<String?> {
+    override suspend fun capturePhoto(background: PhotoCaptureBackground): Result<String?> {
+        capturedPhotoBackgrounds += background
         photoCaptureState.value = PhotoCaptureState.Capturing
         photoCaptureState.value = PhotoCaptureState.Succeeded("fake://photo.jpg")
         return Result.success("fake://photo.jpg")
