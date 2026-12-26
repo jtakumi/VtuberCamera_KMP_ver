@@ -2,7 +2,7 @@
 
 VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS を対象に、Compose Multiplatform の共有 camera 画面、platform camera preview、face tracking、VRM / GLB avatar 表示基盤を段階的に統合しています。
 
-現時点では、カメラ権限、リアルタイムプレビュー、設定（BGM・背景画像・雑音抑制）、ピンチズーム、ピンチ操作によるアバター表示倍率調整、face tracking、VRM / GLB ファイル選択、avatar render state 連携、Liquid Glass 表現のカメラ操作 UI（iOS 26 以降は OS 製 `UIGlassEffect`、それ以外は Compose 実装）、ライト / ダーク / システムテーマ切り替えまでを実装しています。
+現時点では、カメラ権限、カメラ映像を使った face tracking（画面には映像の代わりに背景を表示）、背景プリセット切り替え、UI 非表示モード、写真撮影と録画、設定（BGM・背景画像・雑音抑制）、ピンチズーム、ピンチ操作によるアバター表示倍率調整、VRM / GLB ファイル選択、avatar render state 連携、Liquid Glass 表現のカメラ操作 UI（iOS 26 以降は OS 製 `UIGlassEffect`、それ以外は Compose 実装）、OS の設定に追従するライト / ダークテーマまでを実装しています。
 
 <!-- BEGIN AUTO-GENERATED README STATUS -->
 
@@ -11,10 +11,12 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 ### Android
 
 - カメラ権限確認と権限リクエスト
-- CameraX によるリアルタイムプレビュー
+- CameraX によるカメラ映像の取得（映像は画面に出さず、背景で覆う）
+- 背景プリセット（黒 / 白 / 緑 / 青）の切り替え
+- 操作 UI を隠す UI 非表示モード
 - 設定ダイアログ（BGM の選択・音量・録画連動再生、背景画像と映す範囲、雑音抑制）
-- ピンチ操作によるカメラズーム制御とズーム倍率表示
-- ピンチ操作によるアバター表示倍率調整（カメラズームとの切り替え式）
+- ピンチ操作によるカメラズーム制御とズーム倍率表示（アバター未選択時）
+- ピンチ操作によるアバター表示倍率調整（アバター選択後はピンチがこの操作になる）
 - ドラッグ操作によるアバター表示位置の移動
 - OpenDocument による VRM / GLB ファイル選択
 - ML Kit Face Detection による face tracking 解析と共有 state 反映
@@ -22,25 +24,28 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 - Filament / gltfio による VRM avatar 表示基盤
 - VRM morph target への表情 weight 反映
 - CameraX `ImageCapture` による写真撮影と MediaStore（ギャラリー）への保存
-- 画面（カメラ映像とアバターの合成）の音声つき録画と MediaStore（ギャラリー）への保存
+- 画面（背景とアバターの合成）の音声つき録画と MediaStore（ギャラリー）への保存
 - Compose Multiplatform ベースのカメラ画面
-- ライト / ダーク / システムテーマ切り替え
+- OS の設定に追従するライト / ダークテーマ
 
 ### iOS
 
-- Compose Multiplatform host + AVFoundation によるネイティブカメラプレビュー
+- Compose Multiplatform host + AVFoundation によるカメラ映像の取得（映像は画面に出さず、背景で覆う）
+- 背景プリセット（黒 / 白 / 緑 / 青）の切り替え
+- 操作 UI を隠す UI 非表示モード
 - TrueDepth 対応デバイスの前面カメラで ARKit face tracking
 - カメラ権限確認と権限リクエスト
 - 設定ダイアログ（BGM の選択・音量・録画連動再生、背景画像と映す範囲、雑音抑制）
-- ピンチ操作によるカメラズーム制御とズーム倍率表示
+- ピンチ操作によるカメラズーム制御とズーム倍率表示（アバター未選択時）
 - `UIDocumentPickerViewController` による VRM / GLB ファイル選択
 - Filament renderer host view を Compose のアバターレイヤーへ提供（`IOSAvatarRenderHost`）
 - avatar render state を Filament ブリッジへ伝達
+- Filament による VRM avatar の表示と、head pose / 表情 morph の適用
 - ピンチ操作によるアバター表示倍率を native renderer bridge へ伝達
 - ドラッグ操作によるアバター表示位置を native renderer bridge へ伝達
 - `AVCapturePhotoOutput` による写真撮影と Photos（ギャラリー）への保存
-- ReplayKit による画面（カメラ映像とアバターの合成）の音声つき録画と Photos（ギャラリー）への保存
-- ライト / ダーク / システムテーマ切り替え
+- ReplayKit による画面（背景とアバターの合成）の音声つき録画と Photos（ギャラリー）への保存
+- OS の設定に追従するライト / ダークテーマ
 
 ### 共有コードで扱っているもの
 
@@ -58,7 +63,8 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 - Android で face tracking 結果を avatar renderer の head pose / expression morph に反映する end-to-end 統合
 - iOS で ARKit face tracking 結果を共有 render state と native bridge へ伝達する統合
 - 写真 / 動画の撮影モード切り替え (`CameraCaptureMode`) と録画状態 (`VideoRecordingState`) の管理
-- ライト / ダーク / システムテーマ設定の永続化
+- 背景プリセットと UI 非表示モードの状態管理
+- 骨の回転配分を計算する `AvatarPoseSolver`
 - 権限文言のリソース管理
 
 ### まだ未実装の主な機能
@@ -67,7 +73,8 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 - フラッシュ制御
 - ギャラリー閲覧機能
 - 配信向けの出力機能
-- iOS native Filament renderer で選択済み avatar mesh へ head pose / expression morph を適用する実装
+- フロント / バックカメラを切り替える操作
+- アバター選択後にカメラズームへ切り替える操作
 
 ## リポジトリ構成
 
@@ -154,6 +161,12 @@ python3 scripts/spec_sync_check.py --format markdown
 
 ### iOS シミュレータ向けビルド
 
+iOS でアバターを Filament で表示するには、clone 後に Filament SDK を取得します（未取得でもビルドは通り、静的なアバタープレビューになります）。
+
+```shell
+scripts/setup_filament_ios.sh
+```
+
 Xcode 26 系のツールチェーンで Xcode で [iosApp](./iosApp) を開いて実行するか、ターミナルから次を実行します。
 
 ```shell
@@ -162,7 +175,7 @@ xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug 
 
 ## CI / Bot
 
-- CI では README 自動生成ブロックの同期確認, spec sync の report-only 確認, Android debug build, iOS simulator build を扱います。
+- CI では README 自動生成ブロックの同期確認, spec sync の report-only 確認, Android の lint / unit test / debug build, iOS simulator の build / unit test を扱います。
 - Dependabot PR は差分サイズと更新種別に応じて自動マージ可否を判定します。
 - `discord-codex-bot` は Discord の slash command から Codex task と Android debug build を起動するための補助ツールです。
 
@@ -252,5 +265,4 @@ python3 -m unittest discover -s scripts/tests -t scripts
 ## 今後の整理候補
 
 - 撮影した写真 / 動画の削除、フラッシュ、ギャラリー閲覧機能を段階的に追加する
-- iOS native Filament renderer に avatar mesh loading と head pose / expression morph 適用を追加する
 - 配信向けの出力機能を設計する
