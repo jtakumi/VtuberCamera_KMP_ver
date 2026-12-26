@@ -2,8 +2,7 @@ package com.example.vtubercamera_kmp_ver.camera
 
 import androidx.camera.core.CameraControl
 import androidx.camera.core.ImageCapture
-import com.example.vtubercamera_kmp_ver.camera.background.CameraBackgroundMode
-import com.example.vtubercamera_kmp_ver.camera.settings.BackgroundImageSettings
+import com.example.vtubercamera_kmp_ver.avatar.render.AndroidAvatarFrameSource
 import com.example.vtubercamera_kmp_ver.camera.settings.StoredMedia
 import java.io.File
 
@@ -19,11 +18,11 @@ internal interface AndroidCameraPlatformBridge : CameraPlatformBridge {
     // 写真撮影に使う ImageCapture を渡す。プレビューを外したときは null に戻す。
     fun onPlatformImageCaptureReady(imageCapture: ImageCapture?)
 
-    // 撮影画像へ合成する単色の背景を知らせる。
-    fun onPlatformBackgroundModeChanged(backgroundMode: CameraBackgroundMode)
+    // 写真へ合成するアバターの読み出し口を渡す。アバターの描画レイヤーが画面に入ったときに呼ぶ。
+    fun onPlatformAvatarFrameSourceReady(source: AndroidAvatarFrameSource)
 
-    // 撮影画像へ合成する背景画像を知らせる。
-    fun onPlatformBackgroundImageChanged(backgroundImage: BackgroundImageSettings)
+    // [source] を外す。後から別の読み出し口が渡されていたときは、そちらを残す。
+    fun onPlatformAvatarFrameSourceReleased(source: AndroidAvatarFrameSource)
 
     // 画面録画の開始口を渡す。画面が破棄されるときは null に戻す。
     fun onPlatformVideoRecorderReady(videoRecorder: AndroidVideoRecorder?)

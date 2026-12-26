@@ -24,12 +24,13 @@ class PhotoCaptureController(
         }
     }
 
-    fun capturePhoto() {
+    // [background] を合成して写真を撮る。撮影中に重ねて押されたときは何もしない。
+    fun capturePhoto(background: PhotoCaptureBackground) {
         if (_state.value == PhotoCaptureState.Capturing) {
             return
         }
         scope.launch {
-            cameraRepository.capturePhoto()
+            cameraRepository.capturePhoto(background)
         }
     }
 

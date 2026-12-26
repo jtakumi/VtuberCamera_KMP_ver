@@ -1,5 +1,6 @@
 package com.example.vtubercamera_kmp_ver.camera
 
+import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import com.example.vtubercamera_kmp_ver.camera.video.VideoRecordingAudioOptions
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -84,7 +85,9 @@ internal class IOSCameraRepository(
 
     override fun observePhotoCaptureState(): Flow<PhotoCaptureState> = photoCaptureState
 
-    override suspend fun capturePhoto(): Result<String?> {
+    // iOS は撮影した写真をプレビュー側の合成処理（IOSCameraPreview の photoComposer）で背景と重ねる。
+    // そこでは撮影時点の背景をそのまま読むため、[background] はここでは使わない。
+    override suspend fun capturePhoto(background: PhotoCaptureBackground): Result<String?> {
         if (previewState.value !is PreviewState.Showing) {
             return Result.failure<String?>(
                 CameraRepositoryException(CameraError.PhotoCaptureFailed),
