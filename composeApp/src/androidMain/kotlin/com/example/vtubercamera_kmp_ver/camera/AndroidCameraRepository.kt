@@ -3,7 +3,6 @@ package com.example.vtubercamera_kmp_ver.camera
 import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraInfoUnavailableException
 import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import android.graphics.Bitmap
@@ -21,8 +20,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import kotlin.coroutines.resume
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 internal fun Bitmap.withExifOrientation(file: File): Bitmap {
     val orientation = runCatching {
@@ -82,10 +84,12 @@ internal class AndroidCameraRepository(
     private val photoBitmapSaver: (Bitmap) -> String? = ::savePhotoBitmapToTempFile,
     // 取り込み済みの背景画像や BGM を実体のファイルへ解決する。写真の合成と録画の BGM 混合で使う。
     private val storedMediaFileResolver: (StoredMedia) -> File? = { null },
+    // 撮影の結果を待つ上限。カメラを止められて結果が届かないときも、撮影中のまま固まらないようにする。
+    private val photoCaptureTimeout: Duration = PHOTO_CAPTURE_TIMEOUT,
 ) : CameraRepository, AndroidCameraPlatformBridge {
     private var pendingLensFacing: CameraLensFacing? = null
     private var cameraControl: CameraControl? = null
-    private var imageCapture: ImageCapture? = null
+    private var stillCapture: AndroidStillCapture? = null
     private var videoRecorder: AndroidVideoRecorder? = null
     // 写真へ合成するアバターの読み出し口。アバターを表示していないときは null。
     // 登録・解除は main thread、読み取りは撮影の coroutine から行うため volatile にする。
@@ -128,7 +132,7 @@ internal class AndroidCameraRepository(
     override fun observePhotoCaptureState(): Flow<PhotoCaptureState> = photoCaptureState
 
     override suspend fun capturePhoto(background: PhotoCaptureBackground): Result<String?> {
-        val capture = imageCapture
+        val capture = stillCapture
             ?: return Result.failure<String?>(
                 CameraRepositoryException(CameraError.PhotoCaptureFailed),
             ).also {
@@ -147,26 +151,27 @@ internal class AndroidCameraRepository(
             return failPhotoCapture()
         }
 
+        // カメラを止められると CameraX は撮影の結果を返さないことがあるため、待つ時間に上限を設ける。
+        // 上限を過ぎたら失敗として撮影中の状態を終わらせ、次の撮影を受け付けられるようにする。
         val captureResult = runCatching {
-            withContext(Dispatchers.Main) {
-                suspendCancellableCoroutine { continuation ->
-                    continuation.invokeOnCancellation { output.discard() }
-                    runCatching {
-                        capture.takePicture(
-                            output.options,
-                            Runnable::run,
-                            object : ImageCapture.OnImageSavedCallback {
-                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                    if (continuation.isActive) continuation.resume(Result.success(Unit))
+            withTimeout(photoCaptureTimeout) {
+                withContext(Dispatchers.Main) {
+                    suspendCancellableCoroutine<Result<Unit>> { continuation ->
+                        continuation.invokeOnCancellation { output.discard() }
+                        runCatching {
+                            capture.takePicture(output) { error ->
+                                if (continuation.isActive) {
+                                    continuation.resume(
+                                        if (error == null) Result.success(Unit) else Result.failure(error),
+                                    )
+                                } else if (error == null) {
+                                    // 待つのをやめた後に保存が届いたときは、書き出された一時ファイルを残さない。
+                                    output.discard()
                                 }
-
-                                override fun onError(exception: ImageCaptureException) {
-                                    if (continuation.isActive) continuation.resume(Result.failure(exception))
-                                }
-                            },
-                        )
-                    }.onFailure { error ->
-                        if (continuation.isActive) continuation.resume(Result.failure(error))
+                            }
+                        }.onFailure { error ->
+                            if (continuation.isActive) continuation.resume(Result.failure(error))
+                        }
                     }
                 }
             }
@@ -190,15 +195,14 @@ internal class AndroidCameraRepository(
                 if (uprightBitmap !== cameraBitmap) cameraBitmap.recycle()
 
                 try {
-                    val composedBitmap = avatarBitmap?.let {
-                        compositePhoto(
-                            cameraBitmap = uprightBitmap,
-                            avatarBitmap = it,
-                            backgroundColor = backgroundColor,
-                            backgroundImage = backgroundBitmap,
-                            backgroundImageCrop = backgroundImageSettings.crop,
-                        )
-                    } ?: uprightBitmap
+                    // プレビューはアバターの有無に関わらず背景でカメラ映像を隠すため、写真も常に背景を合成する。
+                    val composedBitmap = compositePhoto(
+                        cameraBitmap = uprightBitmap,
+                        avatarBitmap = avatarBitmap,
+                        backgroundColor = backgroundColor,
+                        backgroundImage = backgroundBitmap,
+                        backgroundImageCrop = backgroundImageSettings.crop,
+                    )
                     try {
                         photoBitmapSaver(composedBitmap)
                     } finally {
@@ -307,7 +311,12 @@ internal class AndroidCameraRepository(
     }
 
     override fun onPlatformImageCaptureReady(imageCapture: ImageCapture?) {
-        this.imageCapture = imageCapture
+        onPlatformStillCaptureReady(imageCapture?.let(::ImageCaptureStillCapture))
+    }
+
+    // 写真の撮影口を差し替える。プレビューを外したときは null に戻す。テストからは fake を渡す。
+    internal fun onPlatformStillCaptureReady(stillCapture: AndroidStillCapture?) {
+        this.stillCapture = stillCapture
     }
 
     override fun onPlatformAvatarFrameSourceReady(source: AndroidAvatarFrameSource) {
@@ -332,6 +341,9 @@ internal class AndroidCameraRepository(
         this.videoRecorder = videoRecorder
     }
 }
+
+// 撮影の結果を待つ上限。通常の撮影は数秒で終わるため、これを過ぎたら結果は届かないものとみなす。
+internal val PHOTO_CAPTURE_TIMEOUT: Duration = 10.seconds
 
 internal class ProcessCameraProviderLensAvailability(
     private val cameraProvider: ProcessCameraProvider,

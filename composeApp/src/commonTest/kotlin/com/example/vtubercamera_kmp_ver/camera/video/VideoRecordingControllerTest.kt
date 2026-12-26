@@ -1,11 +1,13 @@
 package com.example.vtubercamera_kmp_ver.camera.video
 
 import com.example.vtubercamera_kmp_ver.camera.CameraError
+import com.example.vtubercamera_kmp_ver.camera.CameraRepository
 import com.example.vtubercamera_kmp_ver.camera.CameraRepositoryException
 import com.example.vtubercamera_kmp_ver.camera.VideoRecordingState
 import com.example.vtubercamera_kmp_ver.camera.testing.FakeCameraRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -53,17 +55,54 @@ class VideoRecordingControllerTest {
     }
 
     @Test
-    fun onToggleRecording_whileStarting_isIgnored() = runTest {
+    fun onToggleRecording_whileWaitingForUiToHide_cancelsStart() = runTest {
         val repository = FakeCameraRepository()
         val controller = createController(repository)
 
         controller.onToggleRecording()
+        // 開始直後（UI が消えるのを待っている間）のタップは停止の操作になり、録画を始めずに待機へ戻る。
+        advanceTimeBy(UI_HIDE_SETTLE_MILLIS - 50)
+        controller.onToggleRecording()
+        advanceRecordingWork()
+
+        assertEquals(0, repository.startVideoRecordingCallCount)
+        assertEquals(0, repository.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Idle, controller.state.value)
+    }
+
+    @Test
+    fun onToggleRecording_afterStartWasCancelled_startsNextRecording() = runTest {
+        val repository = FakeCameraRepository()
+        val controller = createController(repository)
+        controller.onToggleRecording()
+        controller.onToggleRecording()
+        advanceRecordingWork()
+
         controller.onToggleRecording()
         advanceRecordingWork()
 
         assertEquals(1, repository.startVideoRecordingCallCount)
-        assertEquals(0, repository.stopVideoRecordingCallCount)
         assertEquals(VideoRecordingState.Recording, controller.state.value)
+    }
+
+    @Test
+    fun onToggleRecording_whileStartIsInFlight_stopsAsSoonAsRecordingBegins() = runTest {
+        val fake = FakeCameraRepository()
+        val repository = GatedStartCameraRepository(fake)
+        val controller = createController(repository)
+        controller.onToggleRecording()
+        advanceRecordingWork()
+        // 開始の要求は出たが、まだ Recording になっていない。
+        assertEquals(1, repository.startRequestCount)
+        assertEquals(VideoRecordingState.Starting, controller.state.value)
+
+        controller.onToggleRecording()
+        repository.startGate.complete(Unit)
+        advanceRecordingWork()
+
+        assertEquals(1, fake.startVideoRecordingCallCount)
+        assertEquals(1, fake.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Succeeded("fake://video.mp4"), controller.state.value)
     }
 
     @Test
@@ -201,7 +240,7 @@ class VideoRecordingControllerTest {
     }
 
     // 状態の反映を同期的に検証できるよう、controller の collect と launch を Unconfined で動かす。
-    private fun TestScope.createController(repository: FakeCameraRepository): VideoRecordingController {
+    private fun TestScope.createController(repository: CameraRepository): VideoRecordingController {
         // backgroundScope の子では遅延処理を advanceTimeBy で進められないため独立 Job を使い、
         // テスト終了時は backgroundScope の完了に連動して collector を停止する。
         val controllerJob = SupervisorJob()
@@ -214,3 +253,19 @@ class VideoRecordingControllerTest {
 }
 
 private const val UI_HIDE_SETTLE_MILLIS = 300L
+
+// 録画の開始を [startGate] が完了するまで止めておく repository。開始の要求中に操作が来た場合を再現する。
+private class GatedStartCameraRepository(
+    private val delegate: FakeCameraRepository,
+) : CameraRepository by delegate {
+    val startGate = CompletableDeferred<Unit>()
+
+    var startRequestCount: Int = 0
+        private set
+
+    override suspend fun startVideoRecording(audioOptions: VideoRecordingAudioOptions): Result<Unit> {
+        startRequestCount += 1
+        startGate.await()
+        return delegate.startVideoRecording(audioOptions)
+    }
+}
