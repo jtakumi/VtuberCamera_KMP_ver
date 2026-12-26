@@ -47,7 +47,7 @@
 - ピンチ操作によるズーム制御
 - `UIDocumentPickerViewController` によるファイル選択
 - TrueDepth 対応デバイスの前面カメラで ARKit face tracking
-- avatar render state を Filament ブリッジへ伝達 (`IOSAvatarRenderInterop` / `IOSAvatarRenderBridge.swift`)
+- avatar render state を Filament ブリッジへ伝達 (`IOSAvatarRenderInterop` → 型つきの `AvatarRenderSink`（`IOSAvatarRenderSinks` に登録）→ `IOSAvatarRenderBridge.swift`)
 - アバター表示倍率を render state 通知へ載せて native へ伝達し、static preview へ適用（Filament renderer への適用は未実装）
 - iOS 26 以降で OS 製 Liquid Glass (`UIGlassEffect`) をカメラ操作 UI の背面へ差し込む (`IOSLiquidGlassBackdropHost` / `GlassEffectBackdropViewProvider.swift`)。iOS 26 未満は Compose 実装のガラスへフォールバックする
 - 写真撮影（`AVCapturePhotoOutput`）と Photos への保存（add-only 権限）

@@ -97,6 +97,7 @@
 - 場所: `IOSAvatarRenderBridge` の `static let ...Key` / `...Notification` 群を、nonisolated な `enum IOSVrmAssetLoader`（`IOSVrmAssetLoader.swift`）が参照している。
 - 問題: `@MainActor` クラスの static は MainActor に属するため、nonisolated の同期コードから読むと Swift 6 で診断になる可能性がある（要ビルド確認）。
 - 対処: 定数を `IOSAvatarRenderBridge` から切り出して nonisolated な `enum IOSAvatarRenderKeys` に移す、または `nonisolated static let` にする。`String` / `Notification.Name` / `Float` は `Sendable` なので安全に外せる。Kotlin 側のキー名定数（`IOSAvatarRenderInterop.kt`）と対応を保つこと。
+- 状況: 解消済み。描画状態の受け渡しを型つきの `AvatarRenderSink` に置き換え、`...Key` / `...Notification` の定数は Kotlin・Swift の両方から削除した。
 
 ### B-6. 【中】ObjC++ ブリッジの isolation 注釈
 - 場所: `iosApp/VTCFilamentRendererBridge.h`
