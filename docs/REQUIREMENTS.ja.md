@@ -137,6 +137,8 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 
 - 撮影状態は `Idle` / `Capturing` / `Succeeded(uri)` / `Failed(error)` で管理する (`PhotoCaptureState`)。`Capturing` 中の多重撮影要求は無視する。
 - Android は CameraX `ImageCapture`（`CAPTURE_MODE_MINIMIZE_LATENCY`）で撮影し、`MediaStore` の `Pictures/VtuberCamera` へ直接書き出す（`createGalleryPhotoOutput`）。書き込み中の保留状態と撮影失敗時の項目削除は CameraX が行う。Android 10 以降のため保存用の権限は不要。
+- 写真はアバターの有無に関わらず、プレビューと同じ背景（単色、その上に背景画像）でカメラ映像を隠して合成する。Android はアバターがあるときプレビューの縦横比で撮影画像の中央を切り取り、アバターが無いときは撮影画像の全体を使う（iOS も撮影画像の大きさのまま合成する）。
+- Android は撮影の結果を最大 10 秒（`PHOTO_CAPTURE_TIMEOUT`）待つ。カメラを他のアプリやシステムに止められて結果が届かないときは撮影の失敗として扱い、`Capturing` のまま固まらない。
 - iOS は `AVCapturePhotoOutput` で撮影し、撮影データを一時ファイルを介さず Photos へ追加する（`PHAssetCreationRequest`、add-only 権限）。保存先の識別子は `ph://<localIdentifier>` として返す。
 - 保存の成功を `Succeeded(uri)` で表し、`uri` はギャラリー項目を指す。成功時は案内「写真をギャラリーに保存しました。」、保存を含む撮影の失敗時は `PhotoCaptureFailed` エラーメッセージを表示する（Photos の権限拒否も撮影の失敗として扱う）。
 - 完了 / 失敗の結果は、次の操作（モード切り替え・録画開始）で通知済みとして `Idle` へ戻し、古い写真の通知が別の操作の通知を隠さないようにする。直前に保存した写真の URI は保持する。
@@ -270,7 +272,7 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 - 録画状態は `Idle` / `Starting` / `Recording` / `Finalizing` / `Succeeded(uri)` / `Failed(error)` で管理する (`VideoRecordingState`)。`Starting` から `Finalizing` までを「進行中」とする（`isInProgress`）。
 - 開始: 録画ボタンを押すと `Starting` になり、操作 UI が画面から消えるのを待って（`UI_HIDE_SETTLE_MILLIS`）から録画を始める。操作 UI やバナーが映像の先頭へ映り込まないための順序。
 - 進行中は、FR-14 の UI 非表示モードかどうかに関わらず操作 UI を描かない。録画中インジケーターも映像に映るため出さない。撮影モードとレンズの切り替えは受け付けない（`CameraViewModel` 側で無視）。
-- 停止: 録画中は画面のどこをタップしても停止する（全画面レイヤーが「録画を停止」という名前のボタンとして読み上げられ、スクリーンリーダーの click 操作でも停止できる）。`Starting` / `Finalizing` 中のタップは無視する。ピンチ操作はタップとして扱わない。
+- 停止: 録画中は画面のどこをタップしても停止する（全画面レイヤーが「録画を停止」という名前のボタンとして読み上げられ、スクリーンリーダーの click 操作でも停止できる）。`Starting` 中のタップも停止の操作として扱い、操作 UI が消えるのを待っている間なら録画を始めずに `Idle` へ戻し、開始を要求した後なら録画が始まりしだい停止する。`Finalizing` 中のタップは無視する。ピンチ操作はタップとして扱わない。
 - 停止後はギャラリーへの保存が完了するまで `Finalizing`。完了すると `Succeeded(uri)`（案内「録画をギャラリーに保存しました。」）、失敗すると `Failed`（`VideoRecordFailed` のエラーメッセージ）になり、操作 UI が戻る。結果は次の操作（モード切り替え・写真撮影）で通知済みとして `Idle` へ戻し、古いバナーを再表示しない。
 - 音声はマイクから録音する（BGM の混合と雑音抑制は FR-16）。動画モードへ切り替えた時点（Android）または録画開始時（iOS、マイク権限ダイアログ）にマイク権限を要求し、拒否されても録画は止めず映像と取得可能なアプリ音声を保存する。
 - Android: ウィンドウを `PixelCopy` で 30 fps 相当に複製し、`MediaRecorder` の入力 Surface（H.264 / AAC、MP4）へ描き込む。`MediaStore` の `Movies/VtuberCamera` へ保留状態（`IS_PENDING`）で書き出し、停止後に確定する。Android 10 以降のため保存用の権限は不要。アプリが背面へ回るなどでウィンドウを複製できない状態が約 5 秒続いたら、それまでの分を保存して終了する。
