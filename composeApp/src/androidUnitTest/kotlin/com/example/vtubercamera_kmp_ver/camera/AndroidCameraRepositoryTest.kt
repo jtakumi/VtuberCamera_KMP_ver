@@ -1,18 +1,29 @@
 package com.example.vtubercamera_kmp_ver.camera
 
+import androidx.camera.core.ImageCapture
 import com.example.vtubercamera_kmp_ver.camera.photo.PhotoCaptureBackground
 import com.example.vtubercamera_kmp_ver.camera.settings.StoredMedia
 import com.example.vtubercamera_kmp_ver.camera.video.RecordingBgm
 import com.example.vtubercamera_kmp_ver.camera.video.VideoRecordingAudioOptions
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AndroidCameraRepositoryTest {
     @Test
     fun startPreview_fallsBackToAvailableLensWhenRequestedLensIsMissing() = runTest {
@@ -55,6 +66,78 @@ class AndroidCameraRepositoryTest {
             PhotoCaptureState.Failed(CameraError.PhotoCaptureFailed),
             repository.observePhotoCaptureState().first(),
         )
+    }
+
+    @Test
+    fun capturePhoto_whenCameraNeverReturnsResult_failsAfterTimeout() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val output = TrackedPhotoOutput()
+            val repository = createRepository(
+                availableLens = setOf(CameraLensFacing.Back),
+                photoOutputFactory = output::create,
+            )
+            // カメラを他のアプリやシステムに止められた状態を再現し、撮影の結果を返さない。
+            var pendingResult: ((Throwable?) -> Unit)? = null
+            repository.onPlatformStillCaptureReady { _, onResult -> pendingResult = onResult }
+
+            val result = async { repository.capturePhoto(PhotoCaptureBackground()) }
+            advanceTimeBy(PHOTO_CAPTURE_TIMEOUT - 1.milliseconds)
+            runCurrent()
+
+            assertTrue(result.isActive)
+            assertEquals(PhotoCaptureState.Capturing, repository.observePhotoCaptureState().first())
+
+            advanceTimeBy(2.milliseconds)
+            runCurrent()
+
+            // 上限を過ぎたら失敗で終わり、撮影中のまま固まらない。
+            val exception = assertIs<CameraRepositoryException>(result.await().exceptionOrNull())
+            assertEquals(CameraError.PhotoCaptureFailed, exception.error)
+            assertEquals(
+                PhotoCaptureState.Failed(CameraError.PhotoCaptureFailed),
+                repository.observePhotoCaptureState().first(),
+            )
+            assertTrue(output.discardCount >= 1)
+
+            // 待つのをやめた後に保存が届いても、一時ファイルを残さず、状態も変えない。
+            val discardCountBeforeLateResult = output.discardCount
+            pendingResult?.invoke(null)
+            assertEquals(discardCountBeforeLateResult + 1, output.discardCount)
+            assertEquals(
+                PhotoCaptureState.Failed(CameraError.PhotoCaptureFailed),
+                repository.observePhotoCaptureState().first(),
+            )
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun capturePhoto_whenCameraReportsError_failsAndDiscardsOutput() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val output = TrackedPhotoOutput()
+            val repository = createRepository(
+                availableLens = setOf(CameraLensFacing.Back),
+                photoOutputFactory = output::create,
+            )
+            repository.onPlatformStillCaptureReady { _, onResult ->
+                onResult(IllegalStateException("camera closed"))
+            }
+
+            val result = repository.capturePhoto(PhotoCaptureBackground())
+
+            val exception = assertIs<CameraRepositoryException>(result.exceptionOrNull())
+            assertEquals(CameraError.PhotoCaptureFailed, exception.error)
+            assertEquals(
+                PhotoCaptureState.Failed(CameraError.PhotoCaptureFailed),
+                repository.observePhotoCaptureState().first(),
+            )
+            assertTrue(output.discardCount >= 1)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
@@ -241,12 +324,34 @@ class AndroidCameraRepositoryTest {
         )
     }
 
-    private fun createRepository(availableLens: Set<CameraLensFacing>): AndroidCameraRepository {
+    private fun createRepository(
+        availableLens: Set<CameraLensFacing>,
+        photoOutputFactory: () -> PhotoCaptureOutput = ::createTempFilePhotoOutput,
+    ): AndroidCameraRepository {
         return AndroidCameraRepository(
             cameraAvailabilityProvider = {
                 FakeCameraLensAvailability(availableLens)
             },
+            photoOutputFactory = photoOutputFactory,
         )
+    }
+
+    // 撮影の保存先を一時ファイルで作り、片付けられた回数を数える。
+    private class TrackedPhotoOutput {
+        var discardCount = 0
+            private set
+
+        fun create(): PhotoCaptureOutput {
+            val file = File.createTempFile("android-camera-repository-test-", ".jpg")
+            return PhotoCaptureOutput(
+                options = ImageCapture.OutputFileOptions.Builder(file).build(),
+                file = file,
+                discard = {
+                    discardCount += 1
+                    file.delete()
+                },
+            )
+        }
     }
 
     // MediaRecorder を使わずに録画の開始 / 停止 / 保存完了を再現する recorder。
