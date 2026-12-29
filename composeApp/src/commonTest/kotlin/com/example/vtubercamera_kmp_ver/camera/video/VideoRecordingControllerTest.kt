@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.TestScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Duration.Companion.milliseconds
 
 class VideoRecordingControllerTest {
     @Test
@@ -54,6 +56,7 @@ class VideoRecordingControllerTest {
         assertEquals(VideoRecordingState.Recording, controller.state.value)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun onToggleRecording_whileWaitingForUiToHide_cancelsStart() = runTest {
         val repository = FakeCameraRepository()
@@ -61,7 +64,7 @@ class VideoRecordingControllerTest {
 
         controller.onToggleRecording()
         // 開始直後（UI が消えるのを待っている間）のタップは停止の操作になり、録画を始めずに待機へ戻る。
-        advanceTimeBy(UI_HIDE_SETTLE_MILLIS - 50)
+        advanceTimeBy((UI_HIDE_SETTLE_MILLIS - 50).milliseconds)
         controller.onToggleRecording()
         advanceRecordingWork()
 
@@ -234,12 +237,14 @@ class VideoRecordingControllerTest {
         assertEquals(VideoRecordingState.Recording, controller.state.value)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun TestScope.advanceRecordingWork() {
-        advanceTimeBy(UI_HIDE_SETTLE_MILLIS)
+        advanceTimeBy(UI_HIDE_SETTLE_MILLIS.milliseconds)
         advanceUntilIdle()
     }
 
     // 状態の反映を同期的に検証できるよう、controller の collect と launch を Unconfined で動かす。
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun TestScope.createController(repository: CameraRepository): VideoRecordingController {
         // backgroundScope の子では遅延処理を advanceTimeBy で進められないため独立 Job を使い、
         // テスト終了時は backgroundScope の完了に連動して collector を停止する。
