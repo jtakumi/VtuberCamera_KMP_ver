@@ -23,7 +23,7 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 - face tracking 結果をアバター表情・ボーン状態へマッピング
 - Filament / gltfio による VRM avatar 表示基盤
 - VRM morph target への表情 weight 反映
-- CameraX `ImageCapture` による写真撮影と MediaStore（ギャラリー）への保存
+- CameraX `ImageCapture` による写真撮影（カメラ映像は写さず、背景とアバターを合成）と MediaStore（ギャラリー）への保存
 - 画面（背景とアバターの合成）の音声つき録画と MediaStore（ギャラリー）への保存
 - Compose Multiplatform ベースのカメラ画面
 - OS の設定に追従するライト / ダークテーマ
@@ -43,7 +43,7 @@ VTuberCamera の Kotlin Multiplatform 版リポジトリです。Android と iOS
 - Filament による VRM avatar の表示と、head pose / 表情 morph の適用
 - ピンチ操作によるアバター表示倍率を native renderer bridge へ伝達
 - ドラッグ操作によるアバター表示位置を native renderer bridge へ伝達
-- `AVCapturePhotoOutput` による写真撮影と Photos（ギャラリー）への保存
+- `AVCapturePhotoOutput` / ARKit snapshot による写真撮影（カメラ映像は写さず、背景とアバターを合成）と Photos（ギャラリー）への保存
 - ReplayKit による画面（背景とアバターの合成）の音声つき録画と Photos（ギャラリー）への保存
 - OS の設定に追従するライト / ダークテーマ
 
