@@ -11,6 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 README_PATH = ROOT / "README.md"
 BEGIN_MARKER = "<!-- BEGIN AUTO-GENERATED README STATUS -->"
 END_MARKER = "<!-- END AUTO-GENERATED README STATUS -->"
+COMMON_DIR = "composeApp/src/commonMain/kotlin/com/example/vtubercamera_kmp_ver"
+ANDROID_DIR = "composeApp/src/androidMain/kotlin/com/example/vtubercamera_kmp_ver"
+IOS_DIR = "composeApp/src/iosMain/kotlin/com/example/vtubercamera_kmp_ver"
+SETTINGS_ITEM = "設定ダイアログ（BGM の選択・音量・録画連動再生、背景画像と映す範囲、雑音抑制）"
+SYSTEM_THEME_ITEM = "OS の設定に追従するライト / ダークテーマ"
+PHOTO_COMPOSITE_NOTE = "（カメラ映像は写さず、背景とアバターを合成）"
 
 
 def read_text(relative_path: str) -> str:
@@ -32,6 +38,23 @@ def build_section(title: str, items: list[str], blank_after_indexes: tuple[int, 
             lines.append("")
     lines.append("")
     return lines
+
+
+ANDROID_RELEASE_BUILD_LINES = [
+    "### Android リリースビルド（Google Play）",
+    "",
+    "Google Play Console へアップロードする場合は、署名済み Android App Bundle（AAB）を作成します。Release variant は常に利用できますが、アップロード可能な成果物にするには、初回リリース時に作成した upload key を使って署名してください。debug keystore は使用しません。ローカルではルートの `release-signing.properties` に署名設定を保存できます。このファイルと指定した keystore は Git 管理対象外です。Mac でビルドするときは両方を安全にコピーしてください。CI では同じ値を Secret または環境変数に設定します。",
+    "",
+    "```shell",
+    "export RELEASE_STORE_FILE=/secure/path/vtubercamera-upload-key.p12",
+    "export RELEASE_STORE_PASSWORD='keystore のパスワード'",
+    "export RELEASE_KEY_ALIAS='vtubercamera-upload'",
+    "export RELEASE_KEY_PASSWORD='鍵のパスワード'",
+    "./gradlew :composeApp:bundleRelease",
+    "```",
+    "",
+    "生成物は `composeApp/build/outputs/bundle/release/composeApp-release.aab` です。keystore と `release-signing.properties` は安全な場所にバックアップし、すべてのリリースで同じ upload key を使用してください。ローカルで署名情報を設定せずにビルドした場合も release variant は作成されますが、成果物は未署名のため Play Console にはアップロードできません。",
+]
 
 
 def render_generated_block() -> str:
@@ -68,11 +91,40 @@ def render_generated_block() -> str:
     )
     vrm_avatar_parser = read_text("composeApp/src/commonMain/kotlin/com/example/vtubercamera_kmp_ver/camera/VrmAvatarParser.kt")
     vrm_runtime_descriptor = read_text("composeApp/src/commonMain/kotlin/com/example/vtubercamera_kmp_ver/avatar/vrm/VrmRuntimeAssetDescriptor.kt")
-    theme_mode_store = read_text("composeApp/src/commonMain/kotlin/com/example/vtubercamera_kmp_ver/theme/ThemeModeStore.kt")
+    app_theme = read_text(f"{COMMON_DIR}/theme/AppTheme.kt")
+    background_mode = read_text(f"{COMMON_DIR}/camera/background/CameraBackgroundMode.kt")
+    camera_settings = read_text(f"{COMMON_DIR}/camera/settings/CameraSettings.kt")
+    camera_ui_state = read_text(f"{COMMON_DIR}/camera/CameraUiState.kt")
+    pose_solver = read_text(f"{COMMON_DIR}/avatar/pose/AvatarPoseSolver.kt")
+    android_repository = read_text(f"{ANDROID_DIR}/camera/AndroidCameraRepository.kt")
+    ios_repository = read_text(f"{IOS_DIR}/camera/IOSCameraRepository.kt")
+    ios_sink = read_text(f"{IOS_DIR}/camera/AvatarRenderSink.kt")
+    ios_render_host = read_text(f"{IOS_DIR}/camera/IOSAvatarRenderHost.kt")
+    ios_filament_bridge = read_text("iosApp/iosApp/VTCFilamentRendererBridge.mm")
+    ios_filament_setup = read_text("scripts/setup_filament_ios.sh")
     content_view = read_text("iosApp/iosApp/ContentView.swift")
-    ios_filament_view = read_text("iosApp/iosApp/AvatarRender/FilamentAvatarView.swift")
+    android_ci_workflow = read_text(".github/workflows/android-ci.yml")
+    ios_ci_workflow = read_text(".github/workflows/ios-ci.yml")
     readme_sync_workflow = read_text(".github/workflows/readme-sync.yml")
     spec_sync_workflow = read_text(".github/workflows/spec-sync.yml")
+
+    camera_image_hidden = "hidesCameraImage" in background_mode and "get() = true" in background_mode
+    recorded_layers = "背景とアバター" if camera_image_hidden else "カメラ映像とアバター"
+    has_background_presets = "fun onToggleBackgroundMode" in camera_view_model
+    has_ui_hidden_mode = "fun onHideUi" in camera_view_model
+    has_settings_dialog = "CameraSettingsDialog(" in camera_screen
+    has_lens_toggle = "onToggleLensFacing" in camera_view_model
+    has_pinch_toggle = "onTogglePinchTarget" in camera_view_model
+    # With no toggle, the pinch target follows whether an avatar is selected.
+    pinch_follows_avatar = not has_pinch_toggle and "effectivePinchTarget" in camera_ui_state
+    zoom_suffix = "（アバター未選択時）" if pinch_follows_avatar else ""
+    follows_system_theme = "isSystemInDarkTheme()" in app_theme
+    ios_applies_avatar_pose = all_in(ios_filament_bridge, ("applyHeadPose", "applyExpressions", "setMorphWeights"))
+    background_items = []
+    if has_background_presets:
+        background_items.append("背景プリセット（黒 / 白 / 緑 / 青）の切り替え")
+    if has_ui_hidden_mode:
+        background_items.append("操作 UI を隠す UI 非表示モード")
 
     android_items: list[str] = []
     if "android.permission.CAMERA" in manifest and "ActivityResultContracts.RequestPermission" in android_preview:
@@ -86,13 +138,21 @@ def render_generated_block() -> str:
             "libs.androidx.camera.view",
         ),
     ) and all_in(android_preview, ("ProcessCameraProvider", "PreviewView")):
-        android_items.append("CameraX によるリアルタイムプレビュー")
-    if "onToggleLensFacing" in camera_module and "toCameraSelector()" in android_preview:
+        android_items.append(
+            "CameraX によるカメラ映像の取得（映像は画面に出さず、背景で覆う）"
+            if camera_image_hidden
+            else "CameraX によるリアルタイムプレビュー"
+        )
+    android_items.extend(background_items)
+    if has_settings_dialog:
+        android_items.append(SETTINGS_ITEM)
+    if has_lens_toggle and "toCameraSelector()" in android_repository:
         android_items.append("フロント / バックカメラ切り替え")
     if all_in(camera_module, ("observeZoomState", "setZoomRatio")) and "onPlatformZoomStateChanged" in android_preview:
-        android_items.append("ピンチ操作によるカメラズーム制御とズーム倍率表示")
+        android_items.append(f"ピンチ操作によるカメラズーム制御とズーム倍率表示{zoom_suffix}")
     if "avatarScale" in android_avatar_host and "AvatarScaleController" in camera_view_model:
-        android_items.append("ピンチ操作によるアバター表示倍率調整（カメラズームとの切り替え式）")
+        scale_note = "アバター選択後はピンチがこの操作になる" if pinch_follows_avatar else "カメラズームとの切り替え式"
+        android_items.append(f"ピンチ操作によるアバター表示倍率調整（{scale_note}）")
     if "avatarOffset" in android_avatar_host and "AvatarPositionController" in camera_view_model:
         android_items.append("ドラッグ操作によるアバター表示位置の移動")
     if "ActivityResultContracts.OpenDocument" in android_preview:
@@ -109,17 +169,23 @@ def render_generated_block() -> str:
     if all_in(android_avatar_runtime_controller, ("VrmMorphBindingResolver", "setMorphWeights")):
         android_items.append("VRM morph target への表情 weight 反映")
     if all_in(read_text("composeApp/src/androidMain/kotlin/com/example/vtubercamera_kmp_ver/camera/AndroidPhotoOutput.kt"), ("MediaStore.Images.Media", "ImageCapture.OutputFileOptions")):
-        android_items.append("CameraX `ImageCapture` による写真撮影と MediaStore（ギャラリー）への保存")
+        composite = PHOTO_COMPOSITE_NOTE if "PhotoCaptureBackground" in android_repository else ""
+        android_items.append(f"CameraX `ImageCapture` による写真撮影{composite}と MediaStore（ギャラリー）への保存")
     if all_in(read_text("composeApp/src/androidMain/kotlin/com/example/vtubercamera_kmp_ver/camera/AndroidScreenVideoRecorder.kt"), ("PixelCopy", "MediaRecorder", "MediaStore.Video.Media")):
-        android_items.append("画面（カメラ映像とアバターの合成）の音声つき録画と MediaStore（ギャラリー）への保存")
+        android_items.append(f"画面（{recorded_layers}の合成）の音声つき録画と MediaStore（ギャラリー）への保存")
     if "fun CameraScreen(" in camera_screen:
         android_items.append("Compose Multiplatform ベースのカメラ画面")
-    if "onThemeModeToggle" in camera_screen:
-        android_items.append("ライト / ダーク / システムテーマ切り替え")
+    if follows_system_theme:
+        android_items.append(SYSTEM_THEME_ITEM)
 
     ios_items: list[str] = []
     if "MainViewControllerKt.MainViewController()" in content_view and "AVCaptureVideoPreviewLayer" in ios_preview:
-        ios_items.append("Compose Multiplatform host + AVFoundation によるネイティブカメラプレビュー")
+        ios_items.append(
+            "Compose Multiplatform host + AVFoundation によるカメラ映像の取得（映像は画面に出さず、背景で覆う）"
+            if camera_image_hidden
+            else "Compose Multiplatform host + AVFoundation によるネイティブカメラプレビュー"
+        )
+    ios_items.extend(background_items)
     if all_in(
         ios_preview,
         (
@@ -131,26 +197,32 @@ def render_generated_block() -> str:
         ios_items.append("TrueDepth 対応デバイスの前面カメラで ARKit face tracking")
     if "requestAccessForMediaType" in ios_preview:
         ios_items.append("カメラ権限確認と権限リクエスト")
-    if "requestedLensFacing" in ios_preview and "onLensFacingChanged" in ios_preview:
+    if has_settings_dialog:
+        ios_items.append(SETTINGS_ITEM)
+    if has_lens_toggle and "requestedLensFacing" in ios_preview:
         ios_items.append("フロント / バックカメラ切り替え")
     if all_in(ios_preview, ("videoZoomFactor", "setZoomRatio")):
-        ios_items.append("ピンチ操作によるカメラズーム制御とズーム倍率表示")
+        ios_items.append(f"ピンチ操作によるカメラズーム制御とズーム倍率表示{zoom_suffix}")
     if "UIDocumentPickerViewController" in ios_preview:
         ios_items.append("`UIDocumentPickerViewController` による VRM / GLB ファイル選択")
-    if "struct FilamentAvatarView" in ios_filament_view and "IOSAvatarRenderBridge" in ios_filament_view:
-        ios_items.append("SwiftUI + Filament による avatar view ホスト")
+    if "IOSAvatarRenderHost" in ios_render_host:
+        ios_items.append("Filament renderer host view を Compose のアバターレイヤーへ提供（`IOSAvatarRenderHost`）")
     if "avatarRenderState" in ios_avatar_interop:
         ios_items.append("avatar render state を Filament ブリッジへ伝達")
-    if "avatarScaleKey" in ios_avatar_interop:
+    if ios_applies_avatar_pose:
+        ios_items.append("Filament による VRM avatar の表示と、head pose / 表情 morph の適用")
+    if "val avatarScale" in ios_sink:
         ios_items.append("ピンチ操作によるアバター表示倍率を native renderer bridge へ伝達")
-    if "avatarOffsetXKey" in ios_avatar_interop:
+    if "val avatarOffsetX" in ios_sink:
         ios_items.append("ドラッグ操作によるアバター表示位置を native renderer bridge へ伝達")
     if all_in(ios_preview, ("AVCapturePhotoOutput", "saveToPhotoLibrary")):
-        ios_items.append("`AVCapturePhotoOutput` による写真撮影と Photos（ギャラリー）への保存")
+        capture = "`AVCapturePhotoOutput` / ARKit snapshot" if "snapshot" in ios_preview else "`AVCapturePhotoOutput`"
+        composite = PHOTO_COMPOSITE_NOTE if "PhotoCaptureBackground" in ios_repository else ""
+        ios_items.append(f"{capture} による写真撮影{composite}と Photos（ギャラリー）への保存")
     if all_in(read_text("composeApp/src/iosMain/kotlin/com/example/vtubercamera_kmp_ver/camera/IOSScreenVideoRecorder.kt"), ("RPScreenRecorder", "saveToPhotoLibrary")):
-        ios_items.append("ReplayKit による画面（カメラ映像とアバターの合成）の音声つき録画と Photos（ギャラリー）への保存")
-    if "onThemeModeToggle" in camera_screen:
-        ios_items.append("ライト / ダーク / システムテーマ切り替え")
+        ios_items.append(f"ReplayKit による画面（{recorded_layers}の合成）の音声つき録画と Photos（ギャラリー）への保存")
+    if follows_system_theme:
+        ios_items.append(SYSTEM_THEME_ITEM)
 
     shared_items: list[str] = []
     if "fun CameraRoute(" in camera_screen:
@@ -160,10 +232,11 @@ def render_generated_block() -> str:
     if "class CameraViewModel" in camera_view_model:
         shared_items.append("`CameraViewModel` による画面状態管理（権限・プレビュー・ズーム・アバター状態）")
     if "lensFacing" in camera_module:
-        shared_items.append("レンズ向き状態 (`Back` / `Front`)")
+        settings_note = "と、設定 (`CameraSettings`) の保持・永続化" if "class CameraSettings" in camera_settings else ""
+        shared_items.append(f"レンズ向き状態 (`Back` / `Front`) {settings_note}")
     if all_in(camera_module, ("zoomUiState", "onCameraZoomChanged")):
         shared_items.append("ズーム状態 (`CameraZoomUiState`) と zoom ratio の更新")
-    if all_in(camera_view_model, ("onAvatarScaleChanged", "onTogglePinchTarget")):
+    if all_in(camera_view_model, ("onAvatarScaleChanged", "PinchGestureController")):
         shared_items.append(
             "アバター表示倍率 (`AvatarScaleUiState`) とピンチ操作対象 (`PinchGestureTarget`) の管理",
         )
@@ -187,8 +260,10 @@ def render_generated_block() -> str:
         shared_items.append("iOS で ARKit face tracking 結果を共有 render state と native bridge へ伝達する統合")
     if "onToggleCaptureMode" in camera_view_model and "onToggleVideoRecording" in camera_view_model:
         shared_items.append("写真 / 動画の撮影モード切り替え (`CameraCaptureMode`) と録画状態 (`VideoRecordingState`) の管理")
-    if "ThemeModeStore" in theme_mode_store:
-        shared_items.append("ライト / ダーク / システムテーマ設定の永続化")
+    if has_background_presets and has_ui_hidden_mode:
+        shared_items.append("背景プリセットと UI 非表示モードの状態管理")
+    if "object AvatarPoseSolver" in pose_solver:
+        shared_items.append("骨の回転配分を計算する `AvatarPoseSolver`")
     if "camera_error_permission_denied" in camera_module:
         shared_items.append("権限文言のリソース管理")
 
@@ -197,8 +272,13 @@ def render_generated_block() -> str:
         "フラッシュ制御",
         "ギャラリー閲覧機能",
         "配信向けの出力機能",
-        "iOS native Filament renderer で選択済み avatar mesh へ head pose / expression morph を適用する実装",
     ]
+    if not has_lens_toggle:
+        not_implemented_items.append("フロント / バックカメラを切り替える操作")
+    if pinch_follows_avatar:
+        not_implemented_items.append("アバター選択後にカメラズームへ切り替える操作")
+    if not ios_applies_avatar_pose:
+        not_implemented_items.append("iOS native Filament renderer で選択済み avatar mesh へ head pose / expression morph を適用する実装")
 
     structure_items = [
         "[composeApp](./composeApp)\n  Kotlin Multiplatform のアプリ本体です。共通 UI と Android 実装を含みます。",
@@ -257,16 +337,35 @@ def render_generated_block() -> str:
         ios_libraries.append("SwiftUI")
     if "import UIKit" in content_view:
         ios_libraries.append("UIKit")
-    if "import Filament" in ios_filament_view:
-        ios_libraries.append("Filament")
 
     ci_items = []
     if readme_sync_workflow:
         ci_items.append("README 自動生成ブロックの同期確認")
     if spec_sync_workflow:
         ci_items.append("spec sync の report-only 確認")
-    ci_items.append("Android debug build")
-    ci_items.append("iOS simulator build")
+    android_steps = [
+        label
+        for task, label in (("lintDebug", "lint"), ("testDebugUnitTest", "unit test"), ("assembleDebug", "debug build"))
+        if task in android_ci_workflow
+    ]
+    if android_steps:
+        ci_items.append(f"Android の {' / '.join(android_steps)}")
+    ios_steps = ["build"] if "xcodebuild" in ios_ci_workflow else []
+    if "-scheme iosAppTest" in ios_ci_workflow:
+        ios_steps.append("unit test")
+    if ios_steps:
+        ci_items.append(f"iOS simulator の {' / '.join(ios_steps)}")
+
+    filament_setup_lines = []
+    if ios_filament_setup:
+        filament_setup_lines = [
+            "iOS でアバターを Filament で表示するには、clone 後に Filament SDK を取得します（未取得でもビルドは通り、静的なアバタープレビューになります）。",
+            "",
+            "```shell",
+            "scripts/setup_filament_ios.sh",
+            "```",
+            "",
+        ]
 
     lines = [
         "## 現在の実装状況",
@@ -305,6 +404,8 @@ def render_generated_block() -> str:
         ".\\gradlew.bat :composeApp:assembleDebug",
         "```",
         "",
+        *ANDROID_RELEASE_BUILD_LINES,
+        "",
         "### README 同期チェック",
         "",
         "```shell",
@@ -325,6 +426,7 @@ def render_generated_block() -> str:
         "",
         "### iOS シミュレータ向けビルド",
         "",
+        *filament_setup_lines,
         "Xcode 26 系のツールチェーンで Xcode で [iosApp](./iosApp) を開いて実行するか、ターミナルから次を実行します。",
         "",
         "```shell",
