@@ -4,6 +4,7 @@ import com.example.vtubercamera_kmp_ver.camera.CameraError
 import com.example.vtubercamera_kmp_ver.camera.CameraRepository
 import com.example.vtubercamera_kmp_ver.camera.VideoRecordingState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,12 @@ class VideoRecordingController(
     private val _state = MutableStateFlow<VideoRecordingState>(VideoRecordingState.Idle)
     val state: StateFlow<VideoRecordingState> = _state.asStateFlow()
 
+    // UI が消えるのを待っている開始処理。待っている間に停止を押されたら取り消す。
+    private var pendingStart: Job? = null
+
+    // 録画の開始を要求した後、Recording になる前に停止を押されたか。開始できたらすぐに止める。
+    private var stopRequestedWhileStarting = false
+
     init {
         scope.launch {
             cameraRepository.observeVideoRecordingState().collect { recordingState ->
@@ -31,13 +38,12 @@ class VideoRecordingController(
     }
 
     // 録画ボタンまたは録画中の画面タップからの操作で、待機中なら録画を開始し、録画中なら停止する。
-    // 開始準備中と保存中は二重操作になるため何もしない。
+    // 開始準備中に押されたときは停止の操作として扱う。保存中は二重操作になるため何もしない。
     fun onToggleRecording() {
         when (_state.value) {
             VideoRecordingState.Recording -> scope.launch { cameraRepository.stopVideoRecording() }
-            VideoRecordingState.Starting,
-            VideoRecordingState.Finalizing,
-            -> Unit
+            VideoRecordingState.Starting -> stopWhileStarting()
+            VideoRecordingState.Finalizing -> Unit
             VideoRecordingState.Idle,
             is VideoRecordingState.Succeeded,
             is VideoRecordingState.Failed,
@@ -49,13 +55,35 @@ class VideoRecordingController(
     // （直前の失敗と同じ値で失敗したときなど）は、準備中のまま固まらないよう失敗へ遷移させる。
     private fun startRecording() {
         _state.value = VideoRecordingState.Starting
-        scope.launch {
+        stopRequestedWhileStarting = false
+        pendingStart = scope.launch {
             delay(UI_HIDE_SETTLE_MILLIS)
+            // ここから先は取り消さない。開始の途中で止めると、repository と録画の状態がずれる。
+            pendingStart = null
             // 録画の頭で流れている BGM の位置を正しく渡すため、UI が消えるのを待った後に構成を確定する。
             val startResult = cameraRepository.startVideoRecording(audioOptionsProvider())
             if (startResult.isFailure && _state.value == VideoRecordingState.Starting) {
                 _state.value = VideoRecordingState.Failed(CameraError.VideoRecordFailed)
             }
+            if (stopRequestedWhileStarting) {
+                stopRequestedWhileStarting = false
+                if (startResult.isSuccess) {
+                    cameraRepository.stopVideoRecording()
+                }
+            }
+        }
+    }
+
+    // 開始準備中に停止を押されたときの処理。まだ録画を始めていなければ開始を取り消して待機へ戻し、
+    // 開始の要求を出した後なら、開始できしだい止める。
+    private fun stopWhileStarting() {
+        val start = pendingStart
+        if (start != null) {
+            pendingStart = null
+            start.cancel()
+            _state.value = VideoRecordingState.Idle
+        } else {
+            stopRequestedWhileStarting = true
         }
     }
 
