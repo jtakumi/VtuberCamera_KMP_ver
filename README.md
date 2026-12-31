@@ -195,7 +195,7 @@ GitHub Actions の手動実行（`workflow_dispatch`）で、App Store / Google 
 | 対象 | ワークフロー | 指定するもの | 提出先 |
 | --- | --- | --- | --- |
 | iOS | [ios-review-submit.yml](./.github/workflows/ios-review-submit.yml) | 公開バージョン、ビルド番号 | App Store の審査 |
-| Android | [android-review-submit.yml](./.github/workflows/android-review-submit.yml) | versionCode、日本語リリースノート、トラック | Google Play の指定トラック |
+| Android | [android-review-submit.yml](./.github/workflows/android-review-submit.yml) | versionCode、リリースノート（日本語は必須）、トラック | Google Play の指定トラック |
 
 どちらも `mode` の既定は **`dry-run`（事前確認のみ）** です。`submit` を明示して選んだときだけ実際に提出します。`submit` は `main` ブランチからのみ実行できます（`dry-run` は任意のブランチで実行できます）。実行結果（成功・失敗、対象のバージョン・ビルド番号 / versionCode）は、ジョブのログと Actions の実行結果ページ（ジョブサマリー）に出力されます。
 
@@ -238,7 +238,7 @@ Google Cloud でサービスアカウントを作成して JSON キーを発行�
 ### Android: 指定トラックに提出する
 
 1. 署名済み AAB（[Android リリースビルド](#android-リリースビルドgoogle-play)）を Play Console にアップロードします。このワークフローは AAB のアップロードは行わず、指定した `version_code` の AAB が登録済みであることを確認します。
-2. Actions の「Android Review Submission」を実行します。`track` の既定は `internal`（内部テスト）です。`alpha`（クローズドテスト）や `beta`（オープンテスト）も選べます。`release_notes_ja` は 500 文字以内で、改行は `\n` と入力します。まず `mode = dry-run` で確認し、問題なければ `submit` で実行します。
+2. Actions の「Android Review Submission」を実行します。`track` の既定は `internal`（内部テスト）です。`alpha`（クローズドテスト）や `beta`（オープンテスト）も選べます。`release_notes_ja` は必須です。英語・韓国語・中国語（簡体字、台湾、香港）の `release_notes_en` / `_ko` / `_zh_cn` / `_zh_tw` / `_zh_hk` は任意で、空欄の言語は送りません。どれも 1 言語 500 文字以内で、改行は `\n` と入力します。追加の言語は、Play Console のストアの掲載情報にその言語があることを確認してから入力してください（掲載情報にない言語を送った場合の扱いは、公式ドキュメントに記載がありません）。まず `mode = dry-run` で確認し、問題なければ `submit` で実行します。
 3. `dry-run` では、編集（edit）を作成してリリース内容を検証し、commit せずに破棄します。
 
 トラックの更新は、そのトラックのリリースを置き換えます。そのため、段階的公開中・停止中のリリースや、別の下書きリリースがあるトラックには、上書きせずに失敗します。commit では `changesInReviewBehavior=ERROR_IF_IN_REVIEW` を常に指定するため、**審査中の変更がある場合はキャンセルせずに失敗します**（Play の API は審査状態の取得手段を持たないため、この確認は `submit` の commit 時に行われ、`dry-run` では検出できません）。
