@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    端末の「アプリの言語」に出す言語。翻訳本体は commonMain/composeResources にある。
+    中国語は地域まで指定する。Compose は文字種 (Hans / Hant) を見ないため、zh-Hant のように
+    地域がない指定だと簡体字が表示される。
+-->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="ja" />
+    <locale android:name="ko" />
+    <locale android:name="zh-CN" />
+    <locale android:name="zh-TW" />
+    <locale android:name="zh-HK" />
+    <locale android:name="zh-MO" />
+</locale-config>
