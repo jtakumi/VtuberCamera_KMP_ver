@@ -133,6 +133,25 @@ class CheckTranslationsTest(unittest.TestCase):
 
         self.assert_problem("NSCameraUsageDescription", "zh-Hant")
 
+    def write_build_setting(self, key, value):
+        with (self.root / checker.XCODE_PROJECT).open("a", encoding="utf-8") as project:
+            project.write(f'\t\t\t\tINFOPLIST_KEY_{key} = "{value}";\n')
+
+    def test_untranslated_permission_text_from_build_setting_is_reported(self):
+        self.write_build_setting("NSMicrophoneUsageDescription", "Microphone")
+
+        self.assert_problem("NSMicrophoneUsageDescription", "ja")
+
+    def test_default_build_setting_permission_text_must_be_english(self):
+        self.write_build_setting("NSCameraUsageDescription", "カメラ")
+
+        self.assert_problem("project.pbxproj", "NSCameraUsageDescription", "English")
+
+    def test_default_info_plist_permission_text_must_be_english(self):
+        self.write(checker.INFO_PLIST, plistlib.dumps({"NSCameraUsageDescription": "相机"}).decode())
+
+        self.assert_problem("Info.plist", "NSCameraUsageDescription", "English")
+
     def test_unregistered_ios_language_is_reported(self):
         self.write_project(("en", "Base"))
 
