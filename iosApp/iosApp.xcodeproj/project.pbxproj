@@ -163,6 +163,10 @@
 			knownRegions = (
 				en,
 				Base,
+				ja,
+				ko,
+				"zh-Hans",
+				"zh-Hant",
 			);
 			mainGroup = E0BCE6F1CD09480B2B87FCD7;
 			minimizedProjectReferenceProxies = 1;
@@ -283,9 +287,9 @@
 				INFOPLIST_FILE = iosApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = VtuberCamera;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
-				INFOPLIST_KEY_NSCameraUsageDescription = "カメラプレビューを表示して撮影するために使用します。";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "動画に音声を録音するためマイクを使用します。";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "撮影した写真と録画した動画を写真ライブラリへ保存するために使用します。";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Used to show the camera preview and take photos and videos.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Uses the microphone to record audio in your videos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Used to save your photos and recorded videos to the photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -468,9 +472,9 @@
 				INFOPLIST_FILE = iosApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = VtuberCamera;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
-				INFOPLIST_KEY_NSCameraUsageDescription = "カメラプレビューを表示して撮影するために使用します。";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "動画に音声を録音するためマイクを使用します。";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "撮影した写真と録画した動画を写真ライブラリへ保存するために使用します。";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Used to show the camera preview and take photos and videos.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Uses the microphone to record audio in your videos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Used to save your photos and recorded videos to the photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
