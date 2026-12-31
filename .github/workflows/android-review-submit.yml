@@ -15,6 +15,26 @@ on:
         description: 日本語のリリースノート（500 文字以内。改行は \n と入力）
         required: true
         type: string
+      release_notes_en:
+        description: 英語のリリースノート（任意。500 文字以内。空なら送らない）
+        required: false
+        type: string
+      release_notes_ko:
+        description: 韓国語のリリースノート（任意。500 文字以内。空なら送らない）
+        required: false
+        type: string
+      release_notes_zh_cn:
+        description: 中国語（簡体字）のリリースノート（任意。500 文字以内。空なら送らない）
+        required: false
+        type: string
+      release_notes_zh_tw:
+        description: 中国語（繁体字・台湾）のリリースノート（任意。500 文字以内。空なら送らない）
+        required: false
+        type: string
+      release_notes_zh_hk:
+        description: 中国語（繁体字・香港）のリリースノート（任意。500 文字以内。空なら送らない）
+        required: false
+        type: string
       track:
         description: 提出先トラック。まずは internal 等のテストトラックで検証する
         required: true
@@ -71,6 +91,11 @@ jobs:
           PACKAGE_NAME: jtakumi.vtubercamera
           VERSION_CODE: ${{ inputs.version_code }}
           RELEASE_NOTES_JA: ${{ inputs.release_notes_ja }}
+          RELEASE_NOTES_EN: ${{ inputs.release_notes_en }}
+          RELEASE_NOTES_KO: ${{ inputs.release_notes_ko }}
+          RELEASE_NOTES_ZH_CN: ${{ inputs.release_notes_zh_cn }}
+          RELEASE_NOTES_ZH_TW: ${{ inputs.release_notes_zh_tw }}
+          RELEASE_NOTES_ZH_HK: ${{ inputs.release_notes_zh_hk }}
           TRACK: ${{ inputs.track }}
           MODE: ${{ inputs.mode }}
         run: |
@@ -79,4 +104,9 @@ jobs:
             --version-code "$VERSION_CODE" \
             --track "$TRACK" \
             --release-notes-ja "$RELEASE_NOTES_JA" \
+            --release-notes-en "$RELEASE_NOTES_EN" \
+            --release-notes-ko "$RELEASE_NOTES_KO" \
+            --release-notes-zh-cn "$RELEASE_NOTES_ZH_CN" \
+            --release-notes-zh-tw "$RELEASE_NOTES_ZH_TW" \
+            --release-notes-zh-hk "$RELEASE_NOTES_ZH_HK" \
             --mode "$MODE"
