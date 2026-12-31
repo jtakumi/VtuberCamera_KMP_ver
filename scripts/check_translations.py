@@ -41,6 +41,8 @@ IOS_LANGUAGES = ("en", "ja", "ko", "zh-Hans", "zh-Hant")
 
 ANDROID_NAMESPACE = "{http://schemas.android.com/apk/res/android}"
 PLACEHOLDER = re.compile(r"%\d+\$[sd]")
+# Xcode can generate Info.plist entries from these build settings (GENERATE_INFOPLIST_FILE).
+USAGE_BUILD_SETTING = re.compile(r'INFOPLIST_KEY_(\w+UsageDescription) = "((?:[^"\\]|\\.)*)";')
 # Kana, CJK ideographs and Hangul: none of them belong in the English default.
 EAST_ASIAN_TEXT = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
@@ -101,6 +103,14 @@ def check_android_locales(root: Path) -> list[str]:
     return problems
 
 
+def usage_descriptions(root: Path, project: str) -> list[tuple[str, str, str]]:
+    """(file, key, default text) for every permission text, from either place it can be declared."""
+    info = plistlib.loads((root / INFO_PLIST).read_bytes())
+    from_plist = [("Info.plist", key, value) for key, value in info.items() if key.endswith("UsageDescription")]
+    from_settings = [("project.pbxproj", key, value) for key, value in USAGE_BUILD_SETTING.findall(project)]
+    return from_plist + from_settings
+
+
 def check_ios_languages(root: Path) -> list[str]:
     problems = []
     project = (root / XCODE_PROJECT).read_text(encoding="utf-8")
@@ -112,10 +122,12 @@ def check_ios_languages(root: Path) -> list[str]:
     if not catalog_path.is_file():
         return problems + ["InfoPlist.xcstrings is missing"]
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))["strings"]
-    info = plistlib.loads((root / INFO_PLIST).read_bytes())
-    for key in info:
-        if not key.endswith("UsageDescription"):
-            continue
+    declared = usage_descriptions(root, project)
+    # A set: Debug and Release declare the same settings.
+    problems += sorted(
+        {f"{source}: {key} is not English" for source, key, value in declared if EAST_ASIAN_TEXT.search(value)}
+    )
+    for key in sorted({key for _, key, _ in declared}):
         localizations = catalog.get(key, {}).get("localizations", {})
         for code in IOS_LANGUAGES:
             if not localizations.get(code, {}).get("stringUnit", {}).get("value", "").strip():
