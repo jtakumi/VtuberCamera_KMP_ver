@@ -254,6 +254,56 @@ class InputTest(unittest.TestCase):
                 google_play.parse_version_code(bad)
 
 
+class TranslatedReleaseNotesTest(unittest.TestCase):
+    def sent_notes(self, **overrides):
+        transport, _, _ = run_flow(make_handler(), make_request(**overrides))
+        put = next(call for call in transport.calls if call.method == "PUT")
+        return put.json()["releases"][0]["releaseNotes"]
+
+    def test_each_language_is_sent_after_japanese_in_a_fixed_order(self):
+        translated = {"zh-HK": "香港", "zh-TW": "台灣", "zh-CN": "简体", "ko-KR": "한국어", "en-US": "English"}
+
+        self.assertEqual(
+            self.sent_notes(translated_release_notes=translated),
+            [
+                {"language": "ja-JP", "text": NOTES},
+                {"language": "en-US", "text": "English"},
+                {"language": "ko-KR", "text": "한국어"},
+                {"language": "zh-CN", "text": "简体"},
+                {"language": "zh-TW", "text": "台灣"},
+                {"language": "zh-HK", "text": "香港"},
+            ],
+        )
+
+    def test_languages_without_text_are_not_sent(self):
+        notes = self.sent_notes(translated_release_notes={"en-US": "English", "ko-KR": ""})
+
+        self.assertEqual([note["language"] for note in notes], ["ja-JP", "en-US"])
+
+    def test_length_limit_applies_to_each_language(self):
+        google_play.validate_request(make_request(translated_release_notes={"en-US": "a" * 500}))
+        with self.assertRaises(StoreReviewError) as raised:
+            google_play.validate_request(make_request(translated_release_notes={"en-US": "a" * 501}))
+        self.assertIn("en-US", str(raised.exception))
+
+    def test_translations_do_not_replace_the_japanese_notes(self):
+        with self.assertRaises(StoreReviewError):
+            google_play.validate_request(make_request(release_notes_ja="", translated_release_notes={"en-US": "a"}))
+
+    def test_unsupported_language_is_rejected(self):
+        with self.assertRaises(StoreReviewError) as raised:
+            google_play.validate_request(make_request(translated_release_notes={"fr-FR": "Bonjour"}))
+        self.assertIn("fr-FR", str(raised.exception))
+
+    def test_report_lists_each_language_without_the_text(self):
+        _, report, _ = run_flow(make_handler(), make_request(translated_release_notes={"en-US": "secret words"}))
+
+        row = dict(report.rows)["リリースノート"]
+        self.assertIn("ja-JP", row)
+        self.assertIn("en-US 12 文字", row)
+        self.assertNotIn("secret", row)
+
+
 class AuthTest(unittest.TestCase):
     def test_assertion_is_valid_rs256(self):
         account = google_play.parse_service_account(service_account_json())
