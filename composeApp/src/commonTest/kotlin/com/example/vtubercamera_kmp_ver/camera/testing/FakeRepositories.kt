@@ -149,6 +149,11 @@ internal class FakeCameraRepository(
     fun emitPreviewState(state: PreviewState) {
         previewState.value = state
     }
+
+    // 操作を経ずに録画の状態が変わる場合（録画側の都合で終了するなど）を再現する。
+    fun emitVideoRecordingState(state: VideoRecordingState) {
+        videoRecordingState.value = state
+    }
 }
 
 internal class FakePermissionRepository(

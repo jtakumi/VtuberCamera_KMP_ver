@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -88,8 +89,9 @@ class VideoRecordingControllerTest {
         assertEquals(VideoRecordingState.Recording, controller.state.value)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun onToggleRecording_whileStartIsInFlight_stopsAsSoonAsRecordingBegins() = runTest {
+    fun onToggleRecording_whileStartIsInFlight_stopsAfterMinimumDurationOnceRecordingBegins() = runTest {
         val fake = FakeCameraRepository()
         val repository = GatedStartCameraRepository(fake)
         val controller = createController(repository)
@@ -101,10 +103,99 @@ class VideoRecordingControllerTest {
 
         controller.onToggleRecording()
         repository.startGate.complete(Unit)
+        runCurrent()
+        // 録画は始まったが、最短録画時間が経つまでは止めない。
+        assertEquals(1, fake.startVideoRecordingCallCount)
+        assertEquals(0, fake.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Recording, controller.state.value)
+
         advanceRecordingWork()
 
         assertEquals(1, fake.startVideoRecordingCallCount)
         assertEquals(1, fake.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Succeeded("fake://video.mp4"), controller.state.value)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun onToggleRecording_rightAfterRecordingBegins_waitsForMinimumDurationBeforeStopping() = runTest {
+        val repository = FakeCameraRepository()
+        val controller = createController(repository)
+        controller.onToggleRecording()
+        advanceTimeBy(UI_HIDE_SETTLE_MILLIS.milliseconds)
+        runCurrent()
+        assertEquals(VideoRecordingState.Recording, controller.state.value)
+
+        // 録画が始まった直後のタップ。すぐに止めると録画側にフレームが無く保存に失敗するため、まだ止めない。
+        controller.onToggleRecording()
+        advanceTimeBy((MIN_RECORDING_MILLIS - 1).milliseconds)
+        runCurrent()
+        assertEquals(0, repository.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Recording, controller.state.value)
+
+        advanceTimeBy(1.milliseconds)
+        runCurrent()
+
+        assertEquals(1, repository.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Succeeded("fake://video.mp4"), controller.state.value)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun onToggleRecording_afterMinimumDuration_stopsImmediately() = runTest {
+        val repository = FakeCameraRepository()
+        val controller = createController(repository)
+        controller.onToggleRecording()
+        advanceTimeBy((UI_HIDE_SETTLE_MILLIS + MIN_RECORDING_MILLIS).milliseconds)
+        runCurrent()
+
+        controller.onToggleRecording()
+
+        assertEquals(1, repository.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Succeeded("fake://video.mp4"), controller.state.value)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun onToggleRecording_repeatedWhileWaitingForMinimumDuration_stopsOnlyOnce() = runTest {
+        val repository = FakeCameraRepository()
+        val controller = createController(repository)
+        controller.onToggleRecording()
+        advanceTimeBy(UI_HIDE_SETTLE_MILLIS.milliseconds)
+        runCurrent()
+
+        controller.onToggleRecording()
+        advanceTimeBy((MIN_RECORDING_MILLIS / 2).milliseconds)
+        controller.onToggleRecording()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Succeeded("fake://video.mp4"), controller.state.value)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun onToggleRecording_whenRecordingEndsWhileStopIsWaiting_doesNotStopNextRecording() = runTest {
+        val repository = FakeCameraRepository()
+        val controller = createController(repository)
+        controller.onToggleRecording()
+        advanceTimeBy(UI_HIDE_SETTLE_MILLIS.milliseconds)
+        runCurrent()
+        controller.onToggleRecording()
+
+        // 停止を待っている間に録画がひとりでに終わり、すぐ次の録画を始める。
+        repository.emitVideoRecordingState(VideoRecordingState.Failed(CameraError.VideoRecordFailed))
+        controller.onToggleRecording()
+        advanceTimeBy((UI_HIDE_SETTLE_MILLIS + MIN_RECORDING_MILLIS).milliseconds)
+        runCurrent()
+
+        assertEquals(2, repository.startVideoRecordingCallCount)
+        assertEquals(0, repository.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Recording, controller.state.value)
+
+        controller.onToggleRecording()
+
+        assertEquals(1, repository.stopVideoRecordingCallCount)
         assertEquals(VideoRecordingState.Succeeded("fake://video.mp4"), controller.state.value)
     }
 
