@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import quote, urlencode
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -39,6 +39,8 @@ TEST_TRACKS = ("internal", "alpha", "beta")
 PRODUCTION_TRACK = "production"
 ALLOWED_TRACKS = (*TEST_TRACKS, PRODUCTION_TRACK)
 RELEASE_NOTES_LANGUAGE = "ja-JP"
+# 任意で追加できる言語。アプリが対応している言語の Google Play 上のコード。
+TRANSLATED_RELEASE_NOTES_LANGUAGES = ("en-US", "ko-KR", "zh-CN", "zh-TW", "zh-HK")
 RELEASE_NOTES_MAX_CHARS = 500  # Google Play のリリースノートは 1 言語あたり 500 文字まで。
 
 ALREADY_IN_REVIEW_REASON = "CHANGES_ALREADY_IN_REVIEW"
@@ -197,6 +199,17 @@ class ReleaseRequest:
     release_notes_ja: str
     submit: bool
     allow_production: bool
+    # 言語コード -> 本文。空文字の言語は送らない。
+    translated_release_notes: dict[str, str] = field(default_factory=dict)
+
+    def release_notes(self) -> dict[str, str]:
+        """Play に送るリリースノート。日本語が先頭で、残りは固定の順。"""
+        translated = {
+            language: self.translated_release_notes[language]
+            for language in TRANSLATED_RELEASE_NOTES_LANGUAGES
+            if self.translated_release_notes.get(language)
+        }
+        return {RELEASE_NOTES_LANGUAGE: self.release_notes_ja, **translated}
 
 
 def normalize_release_notes(raw: str) -> str:
@@ -221,11 +234,16 @@ def validate_request(request: ReleaseRequest) -> None:
             "本番トラックへの提出は無効です。Google Play の本番アクセス承認後に、"
             "Environment の変数 PLAY_PRODUCTION_SUBMISSION_ENABLED を true にしてください"
         )
-    notes = request.release_notes_ja
-    if not notes:
+    if not request.release_notes_ja:
         raise StoreReviewError("日本語のリリースノートを指定してください")
-    if len(notes) > RELEASE_NOTES_MAX_CHARS:
-        raise StoreReviewError(f"リリースノートは {RELEASE_NOTES_MAX_CHARS} 文字以内にしてください（現在 {len(notes)} 文字）")
+    unsupported = sorted(set(request.translated_release_notes) - set(TRANSLATED_RELEASE_NOTES_LANGUAGES))
+    if unsupported:
+        raise StoreReviewError(f"対応していないリリースノートの言語です: {', '.join(unsupported)}")
+    for language, notes in request.release_notes().items():
+        if len(notes) > RELEASE_NOTES_MAX_CHARS:
+            raise StoreReviewError(
+                f"{language} のリリースノートは {RELEASE_NOTES_MAX_CHARS} 文字以内にしてください（現在 {len(notes)} 文字）"
+            )
 
 
 def plan_track_update(current_releases: list[dict], version_code: int, track: str) -> tuple[bool, list[str]]:
@@ -261,7 +279,7 @@ def run(client: PlayClient, request: ReleaseRequest, report: Report) -> str:
     report.row("パッケージ", request.package_name)
     report.row("トラック", request.track)
     report.row("versionCode", request.version_code)
-    report.row("リリースノート", f"ja-JP {len(request.release_notes_ja)} 文字")
+    report.row("リリースノート", "、".join(f"{language} {len(text)} 文字" for language, text in request.release_notes().items()))
 
     edit_id = client.create_edit()
     committed = False
@@ -291,7 +309,9 @@ def run(client: PlayClient, request: ReleaseRequest, report: Report) -> str:
                 {
                     "versionCodes": [str(request.version_code)],
                     "status": "completed",
-                    "releaseNotes": [{"language": RELEASE_NOTES_LANGUAGE, "text": request.release_notes_ja}],
+                    "releaseNotes": [
+                        {"language": language, "text": text} for language, text in request.release_notes().items()
+                    ],
                 }
             ],
         )
