@@ -173,6 +173,32 @@ class VideoRecordingControllerTest {
         assertEquals(VideoRecordingState.Succeeded("fake://video.mp4"), controller.state.value)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun onToggleRecording_whenRecordingEndsWhileStopIsWaiting_doesNotStopNextRecording() = runTest {
+        val repository = FakeCameraRepository()
+        val controller = createController(repository)
+        controller.onToggleRecording()
+        advanceTimeBy(UI_HIDE_SETTLE_MILLIS.milliseconds)
+        runCurrent()
+        controller.onToggleRecording()
+
+        // 停止を待っている間に録画がひとりでに終わり、すぐ次の録画を始める。
+        repository.emitVideoRecordingState(VideoRecordingState.Failed(CameraError.VideoRecordFailed))
+        controller.onToggleRecording()
+        advanceTimeBy((UI_HIDE_SETTLE_MILLIS + MIN_RECORDING_MILLIS).milliseconds)
+        runCurrent()
+
+        assertEquals(2, repository.startVideoRecordingCallCount)
+        assertEquals(0, repository.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Recording, controller.state.value)
+
+        controller.onToggleRecording()
+
+        assertEquals(1, repository.stopVideoRecordingCallCount)
+        assertEquals(VideoRecordingState.Succeeded("fake://video.mp4"), controller.state.value)
+    }
+
     @Test
     fun onToggleRecording_whenStartFailsWithUnchangedRepositoryState_doesNotStayStarting() = runTest {
         val repository = FakeCameraRepository(
