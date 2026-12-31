@@ -34,8 +34,8 @@ class VideoRecordingController(
     // 録画が始まってから [MIN_RECORDING_MILLIS] が経つと完了するジョブ。停止はこれを待ってから repository へ出す。
     private var minimumDuration: Job? = null
 
-    // 停止を repository へ出すのを待っている間か。待っている間のタップで停止を二重に出さない。
-    private var isStopScheduled = false
+    // 最短録画時間を待ってから停止を repository へ出すジョブ。動いている間のタップで停止を二重に出さない。
+    private var scheduledStop: Job? = null
 
     init {
         scope.launch {
@@ -64,6 +64,8 @@ class VideoRecordingController(
     private fun startRecording() {
         _state.value = VideoRecordingState.Starting
         stopRequestedWhileStarting = false
+        // 前の録画が停止を待つ間に終わっていた場合に、その停止がこれから始める録画へ届かないようにする。
+        scheduledStop?.cancel()
         pendingStart = scope.launch {
             delay(UI_HIDE_SETTLE_MILLIS)
             // ここから先は取り消さない。開始の途中で止めると、repository と録画の状態がずれる。
@@ -100,16 +102,11 @@ class VideoRecordingController(
     // 録画の停止を repository へ出す。録画が始まってから [MIN_RECORDING_MILLIS] が経っていなければ、
     // 経つまで待ってから出す。待っている間は Recording のままにして、保存中の表示を録画へ映り込ませない。
     private fun requestStop() {
-        if (isStopScheduled) return
-        isStopScheduled = true
+        if (scheduledStop?.isActive == true) return
         val waitForMinimumDuration = minimumDuration
-        scope.launch {
-            try {
-                waitForMinimumDuration?.join()
-                cameraRepository.stopVideoRecording()
-            } finally {
-                isStopScheduled = false
-            }
+        scheduledStop = scope.launch {
+            waitForMinimumDuration?.join()
+            cameraRepository.stopVideoRecording()
         }
     }
 
