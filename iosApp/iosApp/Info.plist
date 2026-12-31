@@ -4,11 +4,5 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>Used to show the camera preview and take photos and videos.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Uses the microphone to record audio in your videos.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Used to save your photos and recorded videos to the photo library.</string>
 </dict>
 </plist>

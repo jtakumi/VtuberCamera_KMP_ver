@@ -98,6 +98,7 @@ VTuberCamera を Kotlin Multiplatform で再構築し、Android / iOS の両プ�
 | 概要 | カメラ映像をリアルタイムに画面表示する |
 
 - Android は CameraX (`camera-core` / `camera-camera2` / `camera-lifecycle` / `camera-view`) によるプレビューを行う。
+- Android: OS にカメラを止められた（`CameraState.ERROR_CAMERA_DISABLED` など）後、CameraX は自分では開き直さないため、`CameraPreviewHost` が `cameraInfo.cameraState` を見て use case を結び直す。待ち時間は 1 秒から倍に延ばし 8 秒で止める（`cameraReopenDelayMillisOrNull`）。カメラ使用中で待っている状態も同じ間隔で試す。構成の誤り（`ERROR_STREAM_CONFIG`）は開き直さない。
 - iOS は Compose Multiplatform host 上で AVFoundation + UIKitView (`IOSCameraPreview`) によるネイティブプレビューを行う。
 - iOS の AVFoundation プレビューと写真は、`AVCaptureDevice.RotationCoordinator`（`SystemCameraRotationProvider`）で端末の向きに追従する。
 - iPhone Duo 向けに、前面カメラは開閉で内側と外側が自動で切り替わる仮想カメラを `AVCaptureDeviceDiscoverySession` で取得し、操作 UI は左右非対称のセーフエリアを避ける。

@@ -13,9 +13,11 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.util.Log
 import android.util.Range
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraState
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
@@ -45,6 +47,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -219,8 +222,17 @@ actual fun CameraPreviewHost(
         factory = { previewView },
     )
 
-    DisposableEffect(lifecycleOwner, previewView, cameraProviderFuture, lensFacing) {
+    // カメラを止められた後に開き直すための要求番号。増やすと下の DisposableEffect が use case を結び直す。
+    var cameraRebindRequest by remember { mutableIntStateOf(0) }
+    // 続けて開き直した回数。カメラが開けたら 0 へ戻す。待ち時間を延ばすのに使う。
+    val cameraReopenAttempt = remember { intArrayOf(0) }
+
+    DisposableEffect(lifecycleOwner, previewView, cameraProviderFuture, lensFacing, cameraRebindRequest) {
         val executor = ContextCompat.getMainExecutor(context)
+        val mainHandler = Handler(Looper.getMainLooper())
+        val requestCameraRebind = Runnable { cameraRebindRequest++ }
+        // 結んだカメラの LiveData から外す処理。同じカメラの CameraInfo は結び直しても同じなので、外さないと observer が溜まる。
+        var removeCameraObservers: (() -> Unit)? = null
         // Activity を再生成しない構成変更（回転・折りたたみ/展開・リサイズ）では use case が作り直されないため、
         // 表示の向きが変わったら撮影・解析の targetRotation を追従させる。
         var boundImageCapture: ImageCapture? = null
@@ -312,6 +324,33 @@ actual fun CameraPreviewHost(
                     )
                 }
                 zoomLiveData.observe(lifecycleOwner,zoomObserver)
+                // OS にカメラを止められたなど、CameraX が自分では開き直さない止まり方をしたら、待ってから結び直す。
+                val cameraStateLiveData = camera.cameraInfo.cameraState
+                val cameraStateObserver = Observer<CameraState> { cameraState ->
+                    if (cameraState.type == CameraState.Type.OPEN) {
+                        cameraReopenAttempt[0] = 0
+                        mainHandler.removeCallbacks(requestCameraRebind)
+                        return@Observer
+                    }
+                    val reopenDelayMillis = cameraReopenDelayMillisOrNull(
+                        type = cameraState.type,
+                        errorCode = cameraState.error?.code,
+                        attempt = cameraReopenAttempt[0],
+                    ) ?: return@Observer
+                    Log.w(
+                        CAMERA_PREVIEW_TAG,
+                        "Camera stopped (${cameraState.type}, error ${cameraState.error?.code}); " +
+                            "reopening in $reopenDelayMillis ms",
+                    )
+                    cameraReopenAttempt[0]++
+                    mainHandler.removeCallbacks(requestCameraRebind)
+                    mainHandler.postDelayed(requestCameraRebind, reopenDelayMillis)
+                }
+                cameraStateLiveData.observe(lifecycleOwner, cameraStateObserver)
+                removeCameraObservers = {
+                    zoomLiveData.removeObserver(zoomObserver)
+                    cameraStateLiveData.removeObserver(cameraStateObserver)
+                }
 
                 (previewView.tag as? AndroidFaceTrackingAnalyzer)?.close()
                 previewView.tag = faceTrackingAnalyzer
@@ -331,6 +370,9 @@ actual fun CameraPreviewHost(
         cameraProviderFuture.addListener(listener, executor)
 
         onDispose {
+            mainHandler.removeCallbacks(requestCameraRebind)
+            removeCameraObservers?.invoke()
+            removeCameraObservers = null
             displayManager?.unregisterDisplayListener(displayListener)
             boundImageCapture = null
             boundAnalysis = null
@@ -382,6 +424,7 @@ actual fun CameraPreviewHost(
 }
 
 private const val TARGET_ANALYSIS_FRAME_RATE = 30
+private const val CAMERA_PREVIEW_TAG = "CameraPreviewHost"
 
 @Composable
 actual fun AvatarPreviewOverlay(
