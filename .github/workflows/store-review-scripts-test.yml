@@ -11,6 +11,7 @@ on:
       - 'scripts/submit_play_release.py'
       - 'scripts/requirements-store-review.txt'
       - '.github/workflows/store-review-scripts-test.yml'
+      - '.github/workflows/android-review-submit.yml'
   workflow_dispatch:
 
 permissions:

@@ -7,6 +7,7 @@ import io
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 import submit_app_store_review
 import submit_play_release
@@ -170,6 +171,40 @@ class PlayCliTest(CliCase):
         for line in log.splitlines():
             self.assertFalse(line.startswith("::add-mask::"), line)
         self.assertNotIn("::error::y", summary.replace("::error title", ""))
+
+    def test_dry_run_sends_translated_notes_and_skips_blank_ones(self):
+        transport = self.transport()
+        args = [*PLAY_ARGS, "--release-notes-en", "One\\nTwo", "--release-notes-ko", "", "--release-notes-zh-cn", "  ",
+                "--release-notes-zh-tw", "台灣", "--release-notes-zh-hk", "香港"]
+        code, _, _ = self.execute(submit_play_release.main, args, transport, self.ENV)
+        self.assertEqual(code, 0)
+        self.assertFalse(any(call.path.endswith(":commit") for call in transport.calls))
+        put = next(call for call in transport.calls if call.method == "PUT")
+        notes = put.json()["releases"][0]["releaseNotes"]
+        self.assertEqual([note["language"] for note in notes], ["ja-JP", "en-US", "zh-TW", "zh-HK"])
+        self.assertEqual(notes[1]["text"], "One\nTwo")
+
+    def test_too_long_translation_fails_before_any_network_call(self):
+        transport = self.transport()
+        args = [*PLAY_ARGS, "--release-notes-ko", "가" * 501]
+        code, log, _ = self.execute(submit_play_release.main, args, transport, self.ENV)
+        self.assertEqual(code, 1)
+        self.assertEqual(transport.calls, [])
+        self.assertIn("ko-KR", log)
+
+
+class PlayWorkflowTest(unittest.TestCase):
+    """ワークフローの入力欄が、スクリプトの言語ごとの引数へ漏れなく渡ること。"""
+
+    def test_workflow_passes_every_language_to_the_script(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/android-review-submit.yml").read_text(encoding="utf-8")
+        for suffix in ("ja", "en", "ko", "zh_cn", "zh_tw", "zh_hk"):
+            with self.subTest(language=suffix):
+                variable = f"RELEASE_NOTES_{suffix.upper()}"
+                self.assertIn(f"      release_notes_{suffix}:\n", workflow)
+                self.assertIn(f"{variable}: ${{{{ inputs.release_notes_{suffix} }}}}", workflow)
+                self.assertIn(f'--release-notes-{suffix.replace("_", "-")} "${variable}"', workflow)
 
 
 if __name__ == "__main__":

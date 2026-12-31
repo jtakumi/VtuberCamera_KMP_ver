@@ -22,7 +22,7 @@
 以下はアップロード済み成果物を扱い、バイナリーをアップロードしない。審査提出も依頼された場合に利用する。Actions の submit は `main` 限定。同じ対象番号でまず dry-run を実行し、成功後に許可された submit を実行する。
 
 - iOS: `.github/workflows/ios-review-submit.yml` / `scripts/submit_app_store_review.py`。入力は `version`、`build_number`、`mode`。対象バージョンを事前作成し、Processing を完了させる。submit は指定ビルドを関連付け、公開方法を手動にして審査提出する。Environment `app-store-connect` の `ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_PRIVATE_KEY` を使用。
-- Android: `.github/workflows/android-review-submit.yml` / `scripts/submit_play_release.py`。入力は `version_code`、`release_notes_ja`、`track`、`mode`。日本語ノートは 500 文字以内。既定は `internal` だがユーザーの指定先を優先する。Environment `google-play` の `PLAY_SERVICE_ACCOUNT_JSON` を使用。
+- Android: `.github/workflows/android-review-submit.yml` / `scripts/submit_play_release.py`。入力は `version_code`、`release_notes_ja`（必須）、`release_notes_en` / `_ko` / `_zh_cn` / `_zh_tw` / `_zh_hk`（任意。空欄は送らない）、`track`、`mode`。ノートは 1 言語 500 文字以内。追加言語はストアの掲載情報にある言語だけを入力する。既定は `internal` だがユーザーの指定先を優先する。Environment `google-play` の `PLAY_SERVICE_ACCOUNT_JSON` を使用。
 - Android の dry-run も一時 edit を作成して破棄する。完全な読み取り専用ではない。commit 時の審査中判定は dry-run 成功では保証できない。競合時に審査を取り消して続けない。
 - `production` は `PLAY_PRODUCTION_SUBMISSION_ENABLED=true` が必要。無効なら制約を報告し、許可なく Variable を変更しない。
 
