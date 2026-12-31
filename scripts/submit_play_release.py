@@ -18,12 +18,25 @@ from store_review import google_play
 from store_review.common import Report, StoreReviewError, Transport, UrllibTransport, require_env
 
 
+def release_notes_option(language: str) -> str:
+    """en-US -> --release-notes-en。中国語は地域で区別する（zh-TW -> --release-notes-zh-tw）。"""
+    name = language.lower() if language.startswith("zh-") else language.split("-")[0]
+    return f"--release-notes-{name}"
+
+
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package-name", required=True, help="アプリのパッケージ名（applicationId）")
     parser.add_argument("--version-code", required=True, help="アップロード済み AAB の versionCode")
     parser.add_argument("--track", default="internal", help="internal / alpha / beta / production（既定: internal）")
     parser.add_argument("--release-notes-ja", required=True, help="日本語リリースノート（改行は \\n）")
+    for language in google_play.TRANSLATED_RELEASE_NOTES_LANGUAGES:
+        parser.add_argument(
+            release_notes_option(language),
+            dest=language,
+            default="",
+            help=f"{language} のリリースノート（任意。空なら送らない）",
+        )
     parser.add_argument("--mode", choices=("dry-run", "submit"), default="dry-run", help="既定は dry-run")
     return parser.parse_args(argv)
 
@@ -47,6 +60,10 @@ def main(
             version_code=google_play.parse_version_code(args.version_code),
             track=args.track,
             release_notes_ja=google_play.normalize_release_notes(args.release_notes_ja),
+            translated_release_notes={
+                language: google_play.normalize_release_notes(getattr(args, language))
+                for language in google_play.TRANSLATED_RELEASE_NOTES_LANGUAGES
+            },
             submit=submit,
             allow_production=env.get("PLAY_PRODUCTION_SUBMISSION_ENABLED", "").strip().lower() == "true",
         )
